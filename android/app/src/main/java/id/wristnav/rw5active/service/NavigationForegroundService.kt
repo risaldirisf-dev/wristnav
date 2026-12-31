@@ -126,6 +126,7 @@ class NavigationForegroundService : Service() {
                 gpsActive = true,
                 gpsAccuracyMeters = accuracy.toInt(),
                 currentPoint = currentPoint,
+                headingDeg = if (loc.hasBearing()) loc.bearing else _snapshot.value.headingDeg,
                 rerouteCount = rerouteCount,
                 packetsSent = packetsSent
             )

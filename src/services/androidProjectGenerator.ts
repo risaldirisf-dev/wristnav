@@ -340,6 +340,7 @@ data class NavigationSnapshot(
     val gpsActive: Boolean = false,
     val gpsAccuracyMeters: Int? = null,
     val currentPoint: LatLngPoint? = null,
+    val headingDeg: Float = 0f,
     val watchConnected: Boolean = false,
     val watchName: String = "Redmi Watch 5 Active",
     val watchBatteryPercent: Int? = null,
@@ -1131,6 +1132,7 @@ class NavigationForegroundService : Service() {
                 gpsActive = true,
                 gpsAccuracyMeters = accuracy.toInt(),
                 currentPoint = currentPoint,
+                headingDeg = if (loc.hasBearing()) loc.bearing else _snapshot.value.headingDeg,
                 rerouteCount = rerouteCount,
                 packetsSent = packetsSent
             )
@@ -1325,12 +1327,81 @@ class NavigationForegroundService : Service() {
 `,
     },
     {
+      path: 'app/src/main/java/id/wristnav/rw5active/ui/theme/Theme.kt',
+      language: 'kotlin',
+      description: 'Sistem desain modern Wrist Navigation (palet Terang/Gelap yang nyaman di mata)',
+      content: `package id.wristnav.rw5active.ui.theme
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+
+object WristColors {
+    val NavBlue = Color(0xFF2563EB)
+    val NavBlueSoft = Color(0xFFEFF6FF)
+    val NavBlueDarkTint = Color(0xFF1E3A8A)
+    val Emerald = Color(0xFF10B981)
+    val Amber = Color(0xFFF59E0B)
+    val Rose = Color(0xFFEF4444)
+    val Pink = Color(0xFFEC4899)
+    val Indigo = Color(0xFF6366F1)
+}
+
+private val LightColors = lightColorScheme(
+    primary = WristColors.NavBlue,
+    onPrimary = Color.White,
+    primaryContainer = WristColors.NavBlueSoft,
+    onPrimaryContainer = Color(0xFF1D4ED8),
+    background = Color(0xFFF4F6F9),
+    onBackground = Color(0xFF0F172A),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFF1F5F9),
+    onSurfaceVariant = Color(0xFF64748B),
+    outline = Color(0xFFE2E8F0)
+)
+
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFF3B82F6),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF1E293B),
+    onPrimaryContainer = Color(0xFF93C5FD),
+    background = Color(0xFF0B0F17),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF131A26),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1E293B),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    outline = Color(0xFF263244)
+)
+
+@Composable
+fun WristNavigationTheme(
+    darkTheme: Boolean,
+    content: @Composable () -> Unit
+) {
+    MaterialTheme(
+        colorScheme = if (darkTheme) DarkColors else LightColors,
+        content = content
+    )
+}
+`,
+    },
+    {
       path: 'app/src/main/java/id/wristnav/rw5active/ui/screens/MapComposable.kt',
       language: 'kotlin',
-      description: 'Komponen peta OpenStreetMap interaktif (OSMDroid) di dalam Jetpack Compose',
+      description: 'Peta OSMDroid modern dengan pin vektor custom, garis rute glow biru, panah arah GPS berputar, dan layer Satelit',
       content: `package id.wristnav.rw5active.ui.screens
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -1341,12 +1412,85 @@ import id.wristnav.rw5active.model.ComputedRoute
 import id.wristnav.rw5active.model.LatLngPoint
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.MapTileIndex
+import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import kotlin.math.roundToInt
+
+private val EsriSatelliteSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
+    "EsriWorldImagery",
+    0,
+    19,
+    256,
+    "",
+    arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/")
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        val z = MapTileIndex.getZoom(pMapTileIndex)
+        val x = MapTileIndex.getX(pMapTileIndex)
+        val y = MapTileIndex.getY(pMapTileIndex)
+        return "\$baseUrl\$z/\$y/\$x"
+    }
+}
+
+private fun createDotMarker(context: Context, fillColor: Int, haloColor: Int): BitmapDrawable {
+    val size = (34 * context.resources.displayMetrics.density).toInt().coerceAtLeast(64)
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val cx = size / 2f
+    val cy = size / 2f
+
+    val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = haloColor }
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
+
+    canvas.drawCircle(cx, cy, size * 0.44f, haloPaint)
+    canvas.drawCircle(cx, cy, size * 0.27f, borderPaint)
+    canvas.drawCircle(cx, cy, size * 0.19f, fillPaint)
+    return BitmapDrawable(context.resources, bmp)
+}
+
+private fun createNavigationArrow(context: Context, headingDeg: Float): BitmapDrawable {
+    val size = (44 * context.resources.displayMetrics.density).toInt().coerceAtLeast(88)
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val cx = size / 2f
+    val cy = size / 2f
+
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(65, 37, 99, 235) }
+    val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#DBEAFE")
+        style = Paint.Style.STROKE
+        strokeWidth = size * 0.05f
+    }
+
+    canvas.drawCircle(cx, cy, size * 0.44f, shadowPaint)
+    canvas.drawCircle(cx, cy, size * 0.36f, discPaint)
+    canvas.drawCircle(cx, cy, size * 0.36f, ringPaint)
+
+    canvas.save()
+    canvas.rotate(headingDeg, cx, cy)
+    val arrowPath = Path().apply {
+        moveTo(cx, cy - size * 0.22f)
+        lineTo(cx - size * 0.17f, cy + size * 0.18f)
+        lineTo(cx, cy + size * 0.08f)
+        lineTo(cx + size * 0.17f, cy + size * 0.18f)
+        close()
+    }
+    val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2563EB") }
+    canvas.drawPath(arrowPath, arrowPaint)
+    canvas.restore()
+
+    return BitmapDrawable(context.resources, bmp)
+}
 
 @Composable
 fun OsmNavigationMap(
@@ -1354,6 +1498,10 @@ fun OsmNavigationMap(
     destination: LatLngPoint,
     route: ComputedRoute?,
     riderPoint: LatLngPoint?,
+    headingDeg: Float,
+    isNavigating: Boolean,
+    useSatellite: Boolean,
+    recenterTrigger: Int,
     modifier: Modifier = Modifier,
     onTapMap: (LatLngPoint) -> Unit
 ) {
@@ -1363,10 +1511,33 @@ fun OsmNavigationMap(
         MapView(context).apply {
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
+            isTilesScaledToDpi = true
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(15.5)
             controller.setCenter(GeoPoint(origin.lat, origin.lng))
         }
     }
+
+    val originDrawable = remember {
+        createDotMarker(
+            context,
+            Color.parseColor("#10B981"),
+            Color.argb(65, 16, 185, 129)
+        )
+    }
+    val destDrawable = remember {
+        createDotMarker(
+            context,
+            Color.parseColor("#EF4444"),
+            Color.argb(65, 239, 68, 68)
+        )
+    }
+    val headingBucket = (((headingDeg / 5f).roundToInt() * 5) % 360 + 360) % 360
+    val arrowDrawable = remember(headingBucket) {
+        createNavigationArrow(context, headingBucket.toFloat())
+    }
+    val lastRouteKey = remember { arrayOf("") }
+    val lastRecenter = remember { intArrayOf(0) }
 
     DisposableEffect(mapView) {
         mapView.onResume()
@@ -1380,6 +1551,11 @@ fun OsmNavigationMap(
         factory = { mapView },
         modifier = modifier,
         update = { map ->
+            val desiredSource = if (useSatellite) EsriSatelliteSource else TileSourceFactory.MAPNIK
+            if (map.tileProvider.tileSource.name() != desiredSource.name()) {
+                map.setTileSource(desiredSource)
+            }
+
             map.overlays.clear()
 
             map.overlays.add(MapEventsOverlay(object : MapEventsReceiver {
@@ -1391,41 +1567,73 @@ fun OsmNavigationMap(
                 override fun longPressHelper(p: GeoPoint): Boolean = false
             }))
 
+            // Garis rute dengan efek glow biru seperti G Navigation
             route?.let { r ->
-                if (r.geometry.isNotEmpty()) {
-                    val line = Polyline().apply {
+                if (r.geometry.size >= 2) {
+                    val geoPoints = r.geometry.map { GeoPoint(it.lat, it.lng) }
+                    val glowLine = Polyline().apply {
+                        outlinePaint.color = Color.argb(72, 14, 165, 233)
+                        outlinePaint.strokeWidth = 24f
+                        outlinePaint.strokeCap = Paint.Cap.ROUND
+                        outlinePaint.strokeJoin = Paint.Join.ROUND
+                        setPoints(geoPoints)
+                    }
+                    val coreLine = Polyline().apply {
                         outlinePaint.color = Color.parseColor("#2563EB")
                         outlinePaint.strokeWidth = 11f
-                        setPoints(r.geometry.map { GeoPoint(it.lat, it.lng) })
+                        outlinePaint.strokeCap = Paint.Cap.ROUND
+                        outlinePaint.strokeJoin = Paint.Join.ROUND
+                        setPoints(geoPoints)
                     }
-                    map.overlays.add(line)
+                    map.overlays.add(glowLine)
+                    map.overlays.add(coreLine)
+
+                    val key = "\${r.totalDistanceMeters}-\${r.geometry.first().lat}-\${r.geometry.last().lat}"
+                    if (!isNavigating && key != lastRouteKey[0]) {
+                        lastRouteKey[0] = key
+                        val box = BoundingBox.fromGeoPoints(geoPoints)
+                        map.post {
+                            try {
+                                map.zoomToBoundingBox(box, true, 120)
+                            } catch (_: Exception) {
+                                map.controller.animateTo(GeoPoint(origin.lat, origin.lng))
+                            }
+                        }
+                    }
                 }
             }
 
-            val originMarker = Marker(map).apply {
+            map.overlays.add(Marker(map).apply {
                 position = GeoPoint(origin.lat, origin.lng)
+                icon = originDrawable
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 title = "Titik Awal"
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            }
-            map.overlays.add(originMarker)
+            })
 
-            val destMarker = Marker(map).apply {
+            map.overlays.add(Marker(map).apply {
                 position = GeoPoint(destination.lat, destination.lng)
+                icon = destDrawable
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 title = "Tujuan"
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            }
-            map.overlays.add(destMarker)
+            })
 
             riderPoint?.let { rp ->
-                val riderMarker = Marker(map).apply {
+                map.overlays.add(Marker(map).apply {
                     position = GeoPoint(rp.lat, rp.lng)
-                    title = "Posisi GPS Anda"
+                    icon = arrowDrawable
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    title = "Posisi GPS Anda"
+                })
+                if (isNavigating) {
+                    map.controller.animateTo(GeoPoint(rp.lat, rp.lng))
                 }
-                map.overlays.add(riderMarker)
-                map.controller.animateTo(GeoPoint(rp.lat, rp.lng))
-            } ?: run {
-                map.controller.animateTo(GeoPoint(origin.lat, origin.lng))
+            }
+
+            if (recenterTrigger != lastRecenter[0]) {
+                lastRecenter[0] = recenterTrigger
+                val target = riderPoint ?: origin
+                map.controller.setZoom(17.5)
+                map.controller.animateTo(GeoPoint(target.lat, target.lng))
             }
 
             map.invalidate()
@@ -1435,9 +1643,328 @@ fun OsmNavigationMap(
 `,
     },
     {
+      path: 'app/src/main/java/id/wristnav/rw5active/ui/screens/WatchPreviewCard.kt',
+      language: 'kotlin',
+      description: 'Pratinjau langsung layar Redmi Watch 5 Active (rasio 320x385) di dalam aplikasi Android',
+      content: `package id.wristnav.rw5active.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import id.wristnav.rw5active.model.GeoMath
+import id.wristnav.rw5active.model.ManeuverType
+import id.wristnav.rw5active.model.NavigationSnapshot
+import id.wristnav.rw5active.ui.theme.WristColors
+
+@Composable
+fun WatchPreviewCard(
+    snapshot: NavigationSnapshot,
+    showMapConcept: Boolean,
+    onToggleMode: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Segmented pill: Teks | Peta
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(4.dp)
+        ) {
+            listOf(false to "Teks (RW5 Active)", true to "Peta (Konsep G Nav)").forEach { (isMap, label) ->
+                val selected = showMapConcept == isMap
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                        .clickable { onToggleMode(isMap) }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // Metallic watch casing matching 320x385 ratio
+        Box(
+            modifier = Modifier
+                .width(196.dp)
+                .height(234.dp)
+                .clip(RoundedCornerShape(36.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF334155), Color(0xFF0F172A), Color.Black)))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(36.dp))
+                .padding(9.dp)
+        ) {
+            val distText = if (snapshot.nextTurnDistanceMeters > 0) {
+                GeoMath.formatDistance(snapshot.nextTurnDistanceMeters.toDouble())
+            } else {
+                "150 m"
+            }
+            val streetText = if (snapshot.nextStreet != "-" && snapshot.nextStreet.isNotBlank()) {
+                snapshot.nextStreet
+            } else {
+                "Jl. M.H. Thamrin"
+            }
+            val etaText = if (snapshot.etaClock != "--:--") snapshot.etaClock else "10:24"
+            val speedText = if (snapshot.speedKmh > 0) snapshot.speedKmh else 47
+
+            if (showMapConcept) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Color(0xFFEFEFF1))
+                ) {
+                    // Stylized road & blue route line
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .width(24.dp)
+                            .fillMaxHeight()
+                            .background(Color.White)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 56.dp)
+                            .fillMaxWidth()
+                            .height(18.dp)
+                            .background(Color.White)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 52.dp)
+                            .width(7.dp)
+                            .height(104.dp)
+                            .clip(CircleShape)
+                            .background(WristColors.NavBlue)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(top = 61.dp)
+                            .width(92.dp)
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(WristColors.NavBlue)
+                    )
+
+                    // Top ETA bar
+                    Surface(
+                        color = Color(0xCC0F172A),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 8.dp)
+                    ) {
+                        Text(
+                            text = "7 menit · 2.4 km · \$etaText",
+                            color = Color.White,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+
+                    // Speed stack
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(2.dp, WristColors.Rose, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("50", color = Color(0xFF0F172A), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(WristColors.NavBlue),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("\$speedText", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+
+                    // Center blue arrow
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 58.dp)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(1.5.dp, Color(0xFFDBEAFE), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Navigation,
+                            contentDescription = null,
+                            tint = WristColors.NavBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    // Bottom dark maneuver strip
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(Color(0xDC0F172A))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = maneuverVectorIcon(snapshot.maneuver),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = distText,
+                                color = Color(0xFFFCD34D),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        Text(
+                            text = streetText,
+                            color = Color.White,
+                            fontSize = 9.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else {
+                // High-contrast Notification Mode (100% Compatible RW5 Active)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Color(0xFF070B14))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(etaText, color = Color(0xFFCBD5E1), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(WristColors.NavBlue.copy(alpha = 0.25f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("\$speedText km/j", color = Color(0xFF93C5FD), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(WristColors.NavBlue),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = maneuverVectorIcon(snapshot.maneuver),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = distText,
+                            color = Color(0xFFFCD34D),
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    Text(
+                        text = streetText,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun maneuverVectorIcon(maneuver: ManeuverType) = when (maneuver) {
+    ManeuverType.LEFT, ManeuverType.SHARP_LEFT -> Icons.Rounded.TurnLeft
+    ManeuverType.SLIGHT_LEFT -> Icons.Rounded.TurnSlightLeft
+    ManeuverType.RIGHT, ManeuverType.SHARP_RIGHT -> Icons.Rounded.TurnRight
+    ManeuverType.SLIGHT_RIGHT -> Icons.Rounded.TurnSlightRight
+    ManeuverType.UTURN -> Icons.Rounded.UTurnLeft
+    ManeuverType.ROUNDABOUT -> Icons.Rounded.RoundaboutRight
+    ManeuverType.ARRIVE -> Icons.Rounded.Flag
+    else -> Icons.Rounded.Straight
+}
+`,
+    },
+    {
       path: 'app/src/main/java/id/wristnav/rw5active/MainActivity.kt',
       language: 'kotlin',
-      description: 'Aplikasi Android Compose lengkap: izin runtime, GPS presisi, pencarian, peta OSMDroid, tes Mi Fitness, riwayat Room, dan pengaturan getaran',
+      description: 'UI Android Jetpack Compose baru: Map-First full screen, floating search card, pill bottom nav bar, animasi halus, tema gelap/terang, dan layar Sesuaikan Tampilan',
       content: `package id.wristnav.rw5active
 
 import android.Manifest
@@ -1451,19 +1978,49 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -1477,7 +2034,12 @@ import id.wristnav.rw5active.model.*
 import id.wristnav.rw5active.routing.OsrmClient
 import id.wristnav.rw5active.service.NavigationForegroundService
 import id.wristnav.rw5active.ui.screens.OsmNavigationMap
+import id.wristnav.rw5active.ui.screens.WatchPreviewCard
+import id.wristnav.rw5active.ui.screens.maneuverVectorIcon
+import id.wristnav.rw5active.ui.theme.WristColors
+import id.wristnav.rw5active.ui.theme.WristNavigationTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1486,26 +2048,42 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
             var isDark by remember { mutableStateOf(false) }
-            MaterialTheme(colorScheme = if (isDark) darkColorScheme() else lightColorScheme()) {
-                WristNavApp(onToggleTheme = { isDark = !isDark })
+            WristNavigationTheme(darkTheme = isDark) {
+                WristNavApp(
+                    isDark = isDark,
+                    onToggleTheme = { isDark = !isDark }
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class AppTab(val label: String, val icon: ImageVector) {
+    HOME("Beranda", Icons.Rounded.Home),
+    CONNECTION("Koneksi", Icons.Rounded.Bluetooth),
+    HISTORY("Riwayat", Icons.Rounded.History),
+    SETTINGS("Pengaturan", Icons.Rounded.Settings)
+}
+
 @Composable
-fun WristNavApp(onToggleTheme: () -> Unit) {
+fun WristNavApp(
+    isDark: Boolean,
+    onToggleTheme: () -> Unit
+) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val osrmClient = remember { OsrmClient() }
     val vibrationEngine = remember { VibrationEngine(context) }
     val tripDao = remember { TripDatabase.getInstance(context).tripDao() }
 
-    var currentTab by remember { mutableIntStateOf(0) }
-    var permissionMessage by remember { mutableStateOf<String?>(null) }
+    var currentTab by remember { mutableStateOf(AppTab.HOME) }
+    var useSatellite by remember { mutableStateOf(false) }
+    var recenterTrigger by remember { mutableIntStateOf(0) }
+    var showMapConceptPreview by remember { mutableStateOf(false) }
 
     val requiredPermissions = remember {
         buildList {
@@ -1521,14 +2099,23 @@ fun WristNavApp(onToggleTheme: () -> Unit) {
         }.toTypedArray()
     }
 
+    var toastMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(toastMessage) {
+        if (toastMessage != null) {
+            delay(3200L)
+            toastMessage = null
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         val denied = results.filterValues { !it }.keys
-        permissionMessage = if (denied.isEmpty()) {
-            "Semua izin aktif. Siap menggunakan GPS presisi & Mi Fitness."
+        toastMessage = if (denied.isEmpty()) {
+            null
         } else {
-            "Sebagian izin ditolak. Aktifkan Lokasi Tepat, Notifikasi, dan Bluetooth di Pengaturan."
+            "Aktifkan izin Lokasi Tepat, Notifikasi & Bluetooth agar navigasi penuh."
         }
     }
 
@@ -1554,16 +2141,37 @@ fun WristNavApp(onToggleTheme: () -> Unit) {
     var availableRoutes by remember { mutableStateOf<List<ComputedRoute>>(emptyList()) }
     var destQuery by remember { mutableStateOf(destination.name) }
     var searchResults by remember { mutableStateOf<List<PlaceItem>>(emptyList()) }
-    var infoBanner by remember { mutableStateOf<String?>(null) }
+    var searching by remember { mutableStateOf(false) }
     var locating by remember { mutableStateOf(false) }
+    var originAccuracy by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(origin.point, destination.point, selectedMode) {
-        val res = osrmClient.fetchRoutes(origin.point, destination.point, selectedMode)
-        res.onSuccess { list ->
-            availableRoutes = list
-            ActiveRouteStore.setActiveRoute(list.firstOrNull())
-        }.onFailure { err ->
-            infoBanner = "Gagal menghitung rute OSRM: \${err.message}"
+        osrmClient.fetchRoutes(origin.point, destination.point, selectedMode)
+            .onSuccess { list ->
+                availableRoutes = list
+                ActiveRouteStore.setActiveRoute(list.firstOrNull())
+            }
+            .onFailure { err ->
+                toastMessage = "Rute belum termuat: \${err.message}"
+            }
+    }
+
+    fun performSearch() {
+        focusManager.clearFocus()
+        if (destQuery.trim().length < 2) return
+        searching = true
+        scope.launch {
+            osrmClient.searchPlaces(destQuery).onSuccess { list ->
+                searchResults = list
+                if (list.size == 1) {
+                    ActiveRouteStore.setDestination(list.first())
+                    destQuery = list.first().name
+                    searchResults = emptyList()
+                }
+            }.onFailure {
+                toastMessage = "Pencarian gagal, periksa koneksi internet."
+            }
+            searching = false
         }
     }
 
@@ -1585,233 +2193,619 @@ fun WristNavApp(onToggleTheme: () -> Unit) {
                     scope.launch {
                         val place = osrmClient.reverseGeocode(loc.latitude, loc.longitude)
                         ActiveRouteStore.setOrigin(place)
-                        infoBanner = "Lokasi terkunci ±\${loc.accuracy.toInt()} m (\${place.name})"
+                        originAccuracy = loc.accuracy.toInt()
+                        recenterTrigger += 1
+                        toastMessage = "Lokasi presisi ±\${loc.accuracy.toInt()} m"
                         locating = false
                     }
                 } else {
-                    infoBanner = "Gagal membaca GPS. Pastikan GPS HP aktif di luar ruangan."
+                    toastMessage = "Sinyal GPS belum terkunci. Coba di area terbuka."
                     locating = false
                 }
             }
             .addOnFailureListener {
-                infoBanner = "Error GPS: \${it.message}"
+                toastMessage = "Gagal membaca GPS: \${it.message}"
                 locating = false
             }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Wrist Navigation", fontWeight = FontWeight.Bold) },
-                actions = {
-                    TextButton(onClick = onToggleTheme) { Text("Tema") }
-                }
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = currentTab == 0,
-                    onClick = { currentTab = 0 },
-                    icon = { Icon(Icons.Default.Home, contentDescription = "Beranda") },
-                    label = { Text("Beranda") }
-                )
-                NavigationBarItem(
-                    selected = currentTab == 1,
-                    onClick = { currentTab = 1 },
-                    icon = { Icon(Icons.Default.Bluetooth, contentDescription = "Koneksi") },
-                    label = { Text("Koneksi") }
-                )
-                NavigationBarItem(
-                    selected = currentTab == 2,
-                    onClick = { currentTab = 2 },
-                    icon = { Icon(Icons.Default.History, contentDescription = "Riwayat") },
-                    label = { Text("Riwayat") }
-                )
-                NavigationBarItem(
-                    selected = currentTab == 3,
-                    onClick = { currentTab = 3 },
-                    icon = { Icon(Icons.Default.Settings, contentDescription = "Pengaturan") },
-                    label = { Text("Pengaturan") }
-                )
-            }
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-        ) {
-            permissionMessage?.let { msg ->
-                Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-                    Text(msg, modifier = Modifier.padding(12.dp), fontSize = 12.sp)
-                }
-            }
-
-            when (currentTab) {
-                0 -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Lokasi Awal Presisi + Cari Tujuan / Link Google Maps
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { lockPreciseGpsOrigin() },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.MyLocation, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (locating) "Mengunci..." else "GPS Presisi", maxLines = 1)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        AnimatedContent(
+            targetState = currentTab,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(160))
+            },
+            label = "tabTransition",
+            modifier = Modifier.fillMaxSize()
+        ) { tab ->
+            when (tab) {
+                AppTab.HOME -> {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // FULL-BLEED MAP CANVAS (Google Maps / G Navigation ergonomics)
+                        OsmNavigationMap(
+                            origin = origin.point,
+                            destination = destination.point,
+                            route = activeRoute,
+                            riderPoint = navState.currentPoint,
+                            headingDeg = navState.headingDeg,
+                            isNavigating = navState.isNavigating,
+                            useSatellite = useSatellite,
+                            recenterTrigger = recenterTrigger,
+                            modifier = Modifier.fillMaxSize(),
+                            onTapMap = { tapped ->
+                                if (!navState.isNavigating) {
+                                    scope.launch {
+                                        val place = osrmClient.reverseGeocode(tapped.lat, tapped.lng)
+                                        ActiveRouteStore.setDestination(place)
+                                        destQuery = place.name
+                                        searchResults = emptyList()
+                                    }
+                                }
                             }
-                            OutlinedTextField(
-                                value = destQuery,
-                                onValueChange = { destQuery = it },
-                                label = { Text("Tujuan / link Maps") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1.7f),
-                                trailingIcon = {
-                                    IconButton(onClick = {
-                                        scope.launch {
-                                            osrmClient.searchPlaces(destQuery).onSuccess {
-                                                searchResults = it
-                                                if (it.size == 1) {
-                                                    ActiveRouteStore.setDestination(it.first())
-                                                    destQuery = it.first().name
-                                                    searchResults = emptyList()
+                        )
+
+                        // TOP FLOATING AREA: Either Search Card (Idle) OR Dark Maneuver Banner (Navigating)
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (navState.isNavigating) {
+                                // G Navigation-inspired High-Contrast Top Turn Banner
+                                Surface(
+                                    color = Color(0xEB0F172A),
+                                    shape = RoundedCornerShape(24.dp),
+                                    shadowElevation = 10.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(WristColors.NavBlue),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = maneuverVectorIcon(navState.maneuver),
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(34.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = GeoMath.formatDistance(navState.nextTurnDistanceMeters.toDouble()),
+                                                color = Color(0xFFFCD34D),
+                                                fontSize = 28.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                lineHeight = 30.sp
+                                            )
+                                            Text(
+                                                text = "\${navState.maneuver.label} · \${navState.nextStreet}",
+                                                color = Color.White,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                // Clean Floating White/Dark Search Card
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                    shape = RoundedCornerShape(24.dp),
+                                    shadowElevation = 8.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                        // Origin row
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { lockPreciseGpsOrigin() }
+                                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(WristColors.Emerald)
+                                            )
+                                            Text(
+                                                text = if (locating) "Mengunci GPS presisi…" else origin.name,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            originAccuracy?.let { acc ->
+                                                Text(
+                                                    text = "±\$acc m",
+                                                    color = WristColors.Emerald,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.MyLocation,
+                                                contentDescription = "GPS Presisi",
+                                                tint = WristColors.Emerald,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                            modifier = Modifier.padding(vertical = 4.dp)
+                                        )
+
+                                        // Destination input row
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(WristColors.Rose)
+                                            )
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                if (destQuery.isEmpty()) {
+                                                    Text(
+                                                        "Mau ke mana? / tempel link Maps",
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontSize = 14.sp
+                                                    )
+                                                }
+                                                BasicTextField(
+                                                    value = destQuery,
+                                                    onValueChange = { destQuery = it },
+                                                    singleLine = true,
+                                                    textStyle = TextStyle(
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.Medium
+                                                    ),
+                                                    cursorBrush = SolidColor(WristColors.NavBlue),
+                                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                                    keyboardActions = KeyboardActions(onSearch = { performSearch() }),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                            if (destQuery.isNotEmpty()) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Hapus",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier
+                                                        .size(20.dp)
+                                                        .clickable {
+                                                            destQuery = ""
+                                                            searchResults = emptyList()
+                                                        }
+                                                )
+                                            }
+                                            Surface(
+                                                color = WristColors.NavBlue,
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clickable { performSearch() }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Search,
+                                                        contentDescription = "Cari",
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
                                                 }
                                             }
                                         }
-                                    }) {
-                                        Icon(Icons.Default.Search, contentDescription = "Cari")
                                     }
                                 }
-                            )
-                        }
 
-                        if (searchResults.isNotEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column {
-                                    searchResults.take(4).forEach { item ->
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    ActiveRouteStore.setDestination(item)
-                                                    destQuery = item.name
-                                                    searchResults = emptyList()
+                                // Smooth expandable search results
+                                AnimatedVisibility(
+                                    visible = searchResults.isNotEmpty() || searching,
+                                    enter = fadeIn() + expandVertically(),
+                                    exit = fadeOut() + shrinkVertically()
+                                ) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shape = RoundedCornerShape(20.dp),
+                                        shadowElevation = 8.dp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (searching) {
+                                            Text(
+                                                "Mencari lokasi…",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 13.sp,
+                                                modifier = Modifier.padding(16.dp)
+                                            )
+                                        } else {
+                                            Column {
+                                                searchResults.take(5).forEachIndexed { idx, item ->
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable {
+                                                                ActiveRouteStore.setDestination(item)
+                                                                destQuery = item.name
+                                                                searchResults = emptyList()
+                                                                focusManager.clearFocus()
+                                                            }
+                                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.LocationOn,
+                                                            contentDescription = null,
+                                                            tint = WristColors.Rose,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                item.name,
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                                fontSize = 14.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            Text(
+                                                                item.displayName,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                fontSize = 12.sp,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                    if (idx < searchResults.take(5).lastIndex) {
+                                                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                                                    }
                                                 }
-                                                .padding(12.dp)
-                                        ) {
-                                            Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                            Text(item.displayName, fontSize = 11.sp, maxLines = 1)
+                                            }
                                         }
-                                        HorizontalDivider()
                                     }
                                 }
                             }
                         }
 
-                        // Pilihan mode kendaraan
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TransportMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = selectedMode == mode,
-                                    onClick = { selectedMode = mode },
-                                    label = { Text(mode.label, fontSize = 12.sp) }
-                                )
+                        // RIGHT FLOATING MAP UTILITY FABS (Layers + Recenter GPS)
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .navigationBarsPadding()
+                                .padding(end = 16.dp, bottom = if (navState.isNavigating) 210.dp else 290.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                shape = CircleShape,
+                                shadowElevation = 6.dp,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clickable { useSatellite = !useSatellite }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Layers,
+                                        contentDescription = "Ganti peta satelit",
+                                        tint = if (useSatellite) WristColors.NavBlue else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
-                        }
-
-                        // Pilihan alternatif rute
-                        if (availableRoutes.size > 1) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                availableRoutes.forEach { route ->
-                                    AssistChip(
-                                        onClick = { ActiveRouteStore.setActiveRoute(route) },
-                                        label = { Text("\${route.label} • \${GeoMath.formatDistance(route.totalDistanceMeters)}", fontSize = 11.sp) }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                shape = CircleShape,
+                                shadowElevation = 6.dp,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clickable {
+                                        recenterTrigger += 1
+                                        lockPreciseGpsOrigin()
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MyLocation,
+                                        contentDescription = "Pusatkan GPS",
+                                        tint = WristColors.Emerald,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
                         }
 
-                        infoBanner?.let {
-                            Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                        }
+                        // BOTTOM FLOATING ROUTE / LIVE DASHBOARD SHEET (above floating pill nav bar)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                            shape = RoundedCornerShape(28.dp),
+                            shadowElevation = 12.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(start = 14.dp, end = 14.dp, bottom = 86.dp)
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                // Subtle drag handle
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterHorizontally)
+                                        .width(38.dp)
+                                        .height(4.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.outline)
+                                )
 
-                        // Peta OpenStreetMap interaktif
-                        Card(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                            OsmNavigationMap(
-                                origin = origin.point,
-                                destination = destination.point,
-                                route = activeRoute,
-                                riderPoint = navState.currentPoint,
-                                modifier = Modifier.fillMaxSize(),
-                                onTapMap = { tapped ->
-                                    scope.launch {
-                                        val place = osrmClient.reverseGeocode(tapped.lat, tapped.lng)
-                                        ActiveRouteStore.setDestination(place)
-                                        destQuery = place.name
+                                if (navState.isNavigating) {
+                                    // ACTIVE NAVIGATION DASHBOARD
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        // Speedometer Circle
+                                        Box(
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(CircleShape)
+                                                .background(if (navState.speedKmh > 60) WristColors.Rose else WristColors.NavBlue),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Text(
+                                                    "\${navState.speedKmh}",
+                                                    color = Color.White,
+                                                    fontSize = 20.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    lineHeight = 20.sp
+                                                )
+                                                Text("km/j", color = Color.White.copy(alpha = 0.85f), fontSize = 9.sp)
+                                            }
+                                        }
+
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(horizontal = 14.dp)
+                                        ) {
+                                            Text(
+                                                "ETA \${navState.etaClock} · \${navState.remainingMinutes} mnt",
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                "Sisa \${GeoMath.formatDistance(navState.remainingMeters.toDouble())} · GPS ±\${navState.gpsAccuracyMeters ?: "-"} m",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+
+                                        Button(
+                                            onClick = {
+                                                val i = Intent(context, NavigationForegroundService::class.java).apply {
+                                                    action = NavigationForegroundService.ACTION_STOP
+                                                }
+                                                context.startService(i)
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = WristColors.Rose),
+                                            shape = RoundedCornerShape(16.dp),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Stop", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                } else {
+                                    // ROUTE PLANNING SHEET
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        TransportMode.entries.forEach { mode ->
+                                            val selected = selectedMode == mode
+                                            val bg by animateColorAsState(
+                                                if (selected) WristColors.NavBlue else MaterialTheme.colorScheme.surfaceVariant,
+                                                label = "modeBg"
+                                            )
+                                            val fg by animateColorAsState(
+                                                if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                label = "modeFg"
+                                            )
+                                            val icon = when (mode) {
+                                                TransportMode.MOTORCYCLE -> Icons.Rounded.TwoWheeler
+                                                TransportMode.CAR -> Icons.Rounded.DirectionsCar
+                                                TransportMode.BICYCLE -> Icons.Rounded.DirectionsBike
+                                                TransportMode.FOOT -> Icons.Rounded.DirectionsWalk
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(bg)
+                                                    .clickable { selectedMode = mode }
+                                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
+                                                Text(mode.label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
+
+                                    // Route summary / alternatives
+                                    if (availableRoutes.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            availableRoutes.forEach { r ->
+                                                val isChosen = activeRoute?.label == r.label
+                                                Surface(
+                                                    color = if (isChosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    modifier = Modifier
+                                                        .border(
+                                                            width = if (isChosen) 1.5.dp else 0.dp,
+                                                            color = if (isChosen) WristColors.NavBlue else Color.Transparent,
+                                                            shape = RoundedCornerShape(16.dp)
+                                                        )
+                                                        .clickable { ActiveRouteStore.setActiveRoute(r) }
+                                                ) {
+                                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                                                        Text(
+                                                            "\${GeoMath.formatDistance(r.totalDistanceMeters)} · \${(r.totalDurationSeconds / 60).toInt().coerceAtLeast(1)} mnt",
+                                                            color = if (isChosen) WristColors.NavBlue else MaterialTheme.colorScheme.onSurface,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                        Text(
+                                                            r.label,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            fontSize = 11.sp
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            val i = Intent(context, NavigationForegroundService::class.java).apply {
+                                                action = NavigationForegroundService.ACTION_START
+                                            }
+                                            context.startForegroundService(i)
+                                        },
+                                        enabled = activeRoute != null,
+                                        shape = RoundedCornerShape(18.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = WristColors.NavBlue),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(54.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Mulai Navigasi", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
-                            )
-                        }
-
-                        // Kartu Status Live Navigasi (cerminan Redmi Watch 5 Active)
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    "\${navState.maneuver.glyph} \${GeoMath.formatDistance(navState.nextTurnDistanceMeters.toDouble())} • \${navState.maneuver.label}",
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text("\${navState.nextStreet}  •  \${navState.speedKmh} km/j  •  ETA \${navState.etaClock}", fontSize = 13.sp)
-                                Text(
-                                    "Status: \${navState.statusText}  •  GPS ±\${navState.gpsAccuracyMeters ?: "-"} m  •  Paket: \${navState.packetsSent}",
-                                    fontSize = 11.sp
-                                )
                             }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = {
-                                    val i = Intent(context, NavigationForegroundService::class.java).apply {
-                                        action = NavigationForegroundService.ACTION_START
-                                    }
-                                    context.startForegroundService(i)
-                                },
-                                enabled = activeRoute != null && !navState.isNavigating,
-                                modifier = Modifier.weight(1f).height(52.dp)
-                            ) { Text("Mulai Navigasi") }
-
-                            OutlinedButton(
-                                onClick = {
-                                    val i = Intent(context, NavigationForegroundService::class.java).apply {
-                                        action = NavigationForegroundService.ACTION_STOP
-                                    }
-                                    context.startService(i)
-                                },
-                                modifier = Modifier.weight(1f).height(52.dp)
-                            ) { Text("Hentikan") }
                         }
                     }
                 }
 
-                1 -> {
+                AppTab.CONNECTION -> {
                     val bondedWatch = remember { WatchBridgeManager(context).findBondedRedmiWatch() }
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Redmi Watch 5 Active (Mi Fitness Bridge)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                Text(
-                                    if (bondedWatch != null) "Bluetooth terdeteksi: \${bondedWatch.name ?: "Redmi Watch"}"
-                                    else "Belum terdeteksi di Bluetooth bonded. Pastikan sudah pairing di Mi Fitness."
-                                )
-                                Text("Baterai: \${navState.watchBatteryPercent?.let { "\$it%" } ?: "Tidak diekspos firmware"}")
+                        ScreenTitle(
+                            title = "Koneksi Smartwatch",
+                            subtitle = "Integrasi aman tanpa root dengan Mi Fitness"
+                        )
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(24.dp),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(18.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(
+                                            if (bondedWatch != null) WristColors.Emerald.copy(alpha = 0.14f)
+                                            else MaterialTheme.colorScheme.surfaceVariant
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (bondedWatch != null) Icons.Rounded.BluetoothConnected else Icons.Rounded.Watch,
+                                        contentDescription = null,
+                                        tint = if (bondedWatch != null) WristColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (bondedWatch != null) bondedWatch.name ?: "Redmi Watch 5 Active" else "Belum terdeteksi",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (bondedWatch != null) "Bluetooth bonded · Siap menerima notifikasi" else "Pastikan jam sudah pairing di Mi Fitness",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = WristColors.Emerald, modifier = Modifier.size(15.dp))
+                                        Text(
+                                            "Baterai: \${navState.watchBatteryPercent?.let { "\$it%" } ?: "Dikelola Mi Fitness"}",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -1821,64 +2815,56 @@ fun WristNavApp(onToggleTheme: () -> Unit) {
                                     action = NavigationForegroundService.ACTION_TEST_WATCH
                                 }
                                 context.startService(i)
+                                toastMessage = "Notifikasi tes dikirim ke jam!"
                             },
-                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = WristColors.NavBlue),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
                         ) {
-                            Text("Kirim Tes Notifikasi & Getaran ke Jam")
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Kirim Tes Notifikasi ke Jam", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
 
-                        OutlinedButton(
+                        SettingRowCard(
+                            icon = Icons.Rounded.Tune,
+                            iconBg = WristColors.Indigo,
+                            title = "Izin & Optimasi Baterai",
+                            subtitle = "Atur Tanpa Pembatasan agar GPS tetap aktif",
                             onClick = {
                                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                                     data = Uri.fromParts("package", context.packageName, null)
                                 }
                                 context.startActivity(intent)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Buka Pengaturan Baterai / Izin Aplikasi")
-                        }
-
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Checklist Sebelum Uji di Jalan", fontWeight = FontWeight.Bold)
-                                Text("1. Mi Fitness → Notifikasi Aplikasi → centang Wrist Navigation.")
-                                Text("2. Penghemat baterai → Tidak ada pembatasan.")
-                                Text("3. Aktifkan Mulai Otomatis (Xiaomi/POCO/Redmi).")
-                                Text("4. Tekan tombol tes di atas untuk memastikan jam bergetar.")
                             }
-                        }
-                    }
-                }
+                        )
 
-                2 -> {
-                    if (trips.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Belum ada riwayat perjalanan tersimpan.")
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize().padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
                         ) {
-                            items(trips, key = { it.id }) { trip ->
-                                val dateText = SimpleDateFormat("dd MMM yyyy • HH:mm", Locale("id", "ID"))
-                                    .format(Date(trip.timestampMillis))
-                                Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("Panduan singkat sebelum berkendara", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                listOf(
+                                    "Buka Mi Fitness → Perangkat → Notifikasi Aplikasi → aktifkan Wrist Navigation.",
+                                    "Atur Penghemat Baterai Wrist Navigation ke 'Tidak ada pembatasan'.",
+                                    "Aktifkan Mulai Otomatis pada HP Xiaomi, Redmi, atau POCO.",
+                                    "Tekan tombol tes di atas untuk memastikan jam bergetar."
+                                ).forEach { line ->
                                     Row(
-                                        modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("\${trip.originName} → \${trip.destinationName}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                            Text("\$dateText • \${trip.modeName}", fontSize = 12.sp)
-                                            Text("\${GeoMath.formatDistance(trip.distanceMeters)} • \${trip.avgSpeedKmh} km/j • Reroute \${trip.rerouteCount}×", fontSize = 12.sp)
-                                        }
-                                        IconButton(onClick = {
-                                            scope.launch(Dispatchers.IO) { tripDao.deleteTrip(trip.id) }
-                                        }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Hapus")
-                                        }
+                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = WristColors.Emerald, modifier = Modifier.size(18.dp))
+                                        Text(line, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -1886,67 +2872,534 @@ fun WristNavApp(onToggleTheme: () -> Unit) {
                     }
                 }
 
-                3 -> {
+                AppTab.HISTORY -> {
+                    val totalMeters = trips.sumOf { it.distanceMeters }
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text("Pengaturan Getaran & Hemat Baterai", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        ScreenTitle(
+                            title = "Riwayat Perjalanan",
+                            subtitle = "Tersimpan otomatis di perangkat (Room DB)"
+                        )
 
-                        rules.forEachIndexed { idx, rule ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(
-                                            checked = rule.enabled,
-                                            onCheckedChange = { checked ->
-                                                ActiveRouteStore.setRules(
-                                                    rules.toMutableList().also { list ->
-                                                        list[idx] = rule.copy(enabled = checked)
-                                                    }
-                                                )
-                                            }
-                                        )
-                                        Column {
-                                            Text(rule.label, fontWeight = FontWeight.SemiBold)
-                                            Text("\${rule.distanceMeters} m • \${rule.pulses}× getaran", fontSize = 12.sp)
-                                        }
-                                    }
-                                    TextButton(onClick = { vibrationEngine.vibratePhone(rule.pulses) }) {
-                                        Text("Uji")
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Hindari getaran berlebih saat jalan lurus")
-                            Switch(
-                                checked = preventSpam,
-                                onCheckedChange = { ActiveRouteStore.setPreventStraightSpam(it) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StatTile(
+                                title = "Total jarak",
+                                value = GeoMath.formatDistance(totalMeters),
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatTile(
+                                title = "Perjalanan",
+                                value = "\${trips.size} trip",
+                                modifier = Modifier.weight(1f)
                             )
                         }
 
-                        Text("Interval GPS (detik)", fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(1, 2, 5).forEach { sec ->
-                                FilterChip(
-                                    selected = gpsIntervalSec == sec,
-                                    onClick = { ActiveRouteStore.setGpsIntervalSeconds(sec) },
-                                    label = { Text("\$sec dtk") }
-                                )
+                        if (trips.isEmpty()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(24.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(32.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Route, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(36.dp))
+                                    Text("Belum ada perjalanan", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    Text(
+                                        "Riwayat akan muncul otomatis setelah navigasi selesai.",
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(bottom = 16.dp)
+                            ) {
+                                items(trips, key = { it.id }) { trip ->
+                                    val dateText = SimpleDateFormat("dd MMM · HH:mm", Locale("id", "ID"))
+                                        .format(Date(trip.timestampMillis))
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shape = RoundedCornerShape(22.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(16.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    "\${trip.originName} → \${trip.destinationName}",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 14.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    "\$dateText · \${trip.modeName} · \${GeoMath.formatDistance(trip.distanceMeters)}",
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            IconButton(onClick = {
+                                                scope.launch(Dispatchers.IO) { tripDao.deleteTrip(trip.id) }
+                                            }) {
+                                                Icon(
+                                                    Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Hapus",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
+
+                AppTab.SETTINGS -> {
+                    var expandVibration by remember { mutableStateOf(true) }
+                    var expandBattery by remember { mutableStateOf(false) }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        ScreenTitle(
+                            title = "Sesuaikan tampilan",
+                            subtitle = "Optimalkan layar jam 320 × 385, getaran & tema"
+                        )
+
+                        // Watch Preview Card (mirrors user's uploaded screenshot!)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(26.dp),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(26.dp))
+                        ) {
+                            Box(modifier = Modifier.padding(18.dp)) {
+                                WatchPreviewCard(
+                                    snapshot = navState,
+                                    showMapConcept = showMapConceptPreview,
+                                    onToggleMode = { showMapConceptPreview = it }
+                                )
+                            }
+                        }
+
+                        // Theme Switch Row
+                        SettingRowCard(
+                            icon = if (isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                            iconBg = WristColors.Amber,
+                            title = "Tema tampilan",
+                            subtitle = if (isDark) "Mode Gelap aktif (nyaman malam)" else "Mode Terang aktif (nyaman siang)",
+                            trailing = {
+                                Switch(
+                                    checked = isDark,
+                                    onCheckedChange = { onToggleTheme() }
+                                )
+                            },
+                            onClick = onToggleTheme
+                        )
+
+                        // Vibration Section (Expandable matching screenshot pink circle)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { expandVibration = !expandVibration }
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(WristColors.Pink),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Vibration, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Getaran", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                        Text(
+                                            if (preventSpam) "Anti-spam jalan lurus aktif" else "Semua instruksi bergetar",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.rotate(if (expandVibration) 90f else 0f)
+                                    )
+                                }
+
+                                AnimatedVisibility(visible = expandVibration) {
+                                    Column(
+                                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                                        rules.forEachIndexed { idx, rule ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Checkbox(
+                                                        checked = rule.enabled,
+                                                        onCheckedChange = { checked ->
+                                                            ActiveRouteStore.setRules(
+                                                                rules.toMutableList().also { list ->
+                                                                    list[idx] = rule.copy(enabled = checked)
+                                                                }
+                                                            )
+                                                        }
+                                                    )
+                                                    Column {
+                                                        Text(rule.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text("\${rule.distanceMeters} m · \${rule.pulses}× getaran", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
+                                                TextButton(onClick = { vibrationEngine.vibratePhone(rule.pulses) }) {
+                                                    Text("Uji", fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("Cegah getaran di jalan lurus", fontSize = 13.sp)
+                                            Switch(
+                                                checked = preventSpam,
+                                                onCheckedChange = { ActiveRouteStore.setPreventStraightSpam(it) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Battery / GPS interval
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { expandBattery = !expandBattery }
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(WristColors.Indigo),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Interval GPS & Baterai", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                        Text("Pembaruan setiap \$gpsIntervalSec detik", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.rotate(if (expandBattery) 90f else 0f)
+                                    )
+                                }
+
+                                AnimatedVisibility(visible = expandBattery) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        listOf(1, 2, 5).forEach { sec ->
+                                            val chosen = gpsIntervalSec == sec
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(if (chosen) WristColors.Indigo else MaterialTheme.colorScheme.surfaceVariant)
+                                                    .clickable { ActiveRouteStore.setGpsIntervalSeconds(sec) }
+                                                    .padding(vertical = 10.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    "\$sec dtk",
+                                                    color = if (chosen) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Reset button matching screenshot
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(22.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                                .clickable {
+                                    ActiveRouteStore.setRules(DefaultConfig.defaultRules)
+                                    ActiveRouteStore.setPreventStraightSpam(true)
+                                    ActiveRouteStore.setGpsIntervalSeconds(2)
+                                }
+                        ) {
+                            Text(
+                                "Pulihkan default",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp)
+                                    .wrapContentWidth(Alignment.CenterHorizontally)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // FLOATING PILL BOTTOM NAVIGATION BAR (faithful to user's attached reference screenshot!)
+        Surface(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            shape = CircleShape,
+            shadowElevation = 14.dp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), CircleShape)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppTab.entries.forEach { tab ->
+                    val active = currentTab == tab
+                    val pillColor by animateColorAsState(
+                        targetValue = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        animationSpec = tween(180),
+                        label = "navPill"
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (active) WristColors.NavBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(180),
+                        label = "navColor"
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(pillColor)
+                            .clickable { currentTab = tab }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = contentColor,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            color = contentColor,
+                            fontSize = 10.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // GLOBAL FLOATING TOAST PILL (visible cleanly on every tab)
+        AnimatedVisibility(
+            visible = toastMessage != null,
+            enter = fadeIn(animationSpec = tween(180)),
+            exit = fadeOut(animationSpec = tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(
+                    top = when {
+                        currentTab != AppTab.HOME -> 12.dp
+                        navState.isNavigating -> 104.dp
+                        else -> 132.dp
+                    },
+                    start = 16.dp,
+                    end = 16.dp
+                )
+        ) {
+            toastMessage?.let { msg ->
+                Surface(
+                    color = Color(0xEB0F172A),
+                    shape = CircleShape,
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = msg,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Tutup",
+                            tint = Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier
+                                .size(15.dp)
+                                .clickable { toastMessage = null }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenTitle(title: String, subtitle: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = title,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Text(
+            text = subtitle,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun StatTile(title: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(title, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun SettingRowCard(
+    icon: ImageVector,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (trailing != null) {
+                trailing()
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

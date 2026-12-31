@@ -82,6 +82,7 @@ data class NavigationSnapshot(
     val gpsActive: Boolean = false,
     val gpsAccuracyMeters: Int? = null,
     val currentPoint: LatLngPoint? = null,
+    val headingDeg: Float = 0f,
     val watchConnected: Boolean = false,
     val watchName: String = "Redmi Watch 5 Active",
     val watchBatteryPercent: Int? = null,
