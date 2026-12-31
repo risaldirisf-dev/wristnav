@@ -1,0 +1,6 @@
+{
+  "name": "Wrist Navigation — Redmi Watch 5 Active",
+  "description": "Aplikasi pendamping navigasi, simulator layar 320×385, konfigurasi getaran, riset protokol Bluetooth Xiaomi HyperOS, dan generator proyek Android Kotlin untuk Redmi Watch 5 Active.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

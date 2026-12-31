@@ -1,0 +1,2 @@
+-keep class id.wristnav.rw5active.data.db.** { *; }
+-keep class id.wristnav.rw5active.model.** { *; }
