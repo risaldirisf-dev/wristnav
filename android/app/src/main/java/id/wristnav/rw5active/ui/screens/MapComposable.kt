@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
@@ -30,19 +31,14 @@ import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.TilesOverlay
 import kotlin.math.roundToInt
 
-// Gaya terang bersih & modern menyerupai Google Maps (CartoDB Voyager, gratis tanpa API key)
-private val VoyagerLightSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
-    "CartoVoyagerLight",
+// Peta jalan gratis tanpa API key dengan cakupan gang/desa Indonesia lengkap hingga zoom 19
+private val OsmStreetSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
+    "OpenStreetMapStandard",
     0,
     19,
     256,
     ".png",
-    arrayOf(
-        "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
-        "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
-        "https://c.basemaps.cartocdn.com/rastertiles/voyager/",
-        "https://d.basemaps.cartocdn.com/rastertiles/voyager/"
-    )
+    arrayOf("https://tile.openstreetmap.org/")
 ) {
     override fun getTileURLString(pMapTileIndex: Long): String {
         val z = MapTileIndex.getZoom(pMapTileIndex)
@@ -52,27 +48,15 @@ private val VoyagerLightSource: OnlineTileSourceBase = object : OnlineTileSource
     }
 }
 
-// Gaya malam kontras tinggi untuk berkendara malam (CartoDB Dark Matter, gratis tanpa API key)
-private val DarkMatterSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
-    "CartoDarkMatter",
-    0,
-    19,
-    256,
-    ".png",
-    arrayOf(
-        "https://a.basemaps.cartocdn.com/dark_all/",
-        "https://b.basemaps.cartocdn.com/dark_all/",
-        "https://c.basemaps.cartocdn.com/dark_all/",
-        "https://d.basemaps.cartocdn.com/dark_all/"
+// Filter malam slate-navy lembut (putih -> #161B26, teks hitam -> putih lembut) agar nyaman berkendara malam
+private val DarkMapColorFilter = ColorMatrixColorFilter(
+    floatArrayOf(
+        -0.82f, 0f, 0f, 0f, 231f,
+        0f, -0.80f, 0f, 0f, 231f,
+        0f, 0f, -0.74f, 0f, 227f,
+        0f, 0f, 0f, 1f, 0f
     )
-) {
-    override fun getTileURLString(pMapTileIndex: Long): String {
-        val z = MapTileIndex.getZoom(pMapTileIndex)
-        val x = MapTileIndex.getX(pMapTileIndex)
-        val y = MapTileIndex.getY(pMapTileIndex)
-        return "$baseUrl$z/$x/$y.png"
-    }
-}
+)
 
 private val EsriSatelliteSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
     "EsriWorldImagery",
@@ -175,10 +159,11 @@ fun OsmNavigationMap(
 ) {
     val context = LocalContext.current
     val mapView = remember {
-        Configuration.getInstance().userAgentValue = "WristNavigation-RW5Active/1.1"
+        Configuration.getInstance().userAgentValue = "WristNavigation-RW5Active/1.2 (https://github.com/risaldirisf-dev/wristnav)"
         MapView(context).apply {
-            setTileSource(if (isDark) DarkMatterSource else VoyagerLightSource)
-            setBackgroundColor(if (isDark) Color.parseColor("#0B0F17") else Color.parseColor("#EEF2F6"))
+            setTileSource(OsmStreetSource)
+            overlayManager.tilesOverlay.setColorFilter(if (isDark) DarkMapColorFilter else null)
+            setBackgroundColor(if (isDark) Color.parseColor("#161B26") else Color.parseColor("#EEF2F6"))
             setMultiTouchControls(true)
             isTilesScaledToDpi = true
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
@@ -228,18 +213,17 @@ fun OsmNavigationMap(
         factory = { mapView },
         modifier = modifier,
         update = { map ->
-            val desiredSource = when {
-                useSatellite -> EsriSatelliteSource
-                isDark -> DarkMatterSource
-                else -> VoyagerLightSource
-            }
+            val desiredSource = if (useSatellite) EsriSatelliteSource else OsmStreetSource
             if (map.tileProvider.tileSource.name() != desiredSource.name()) {
                 map.setTileSource(desiredSource)
             }
+            map.overlayManager.tilesOverlay.setColorFilter(
+                if (!useSatellite && isDark) DarkMapColorFilter else null
+            )
             map.setBackgroundColor(
                 when {
                     useSatellite -> Color.parseColor("#0F172A")
-                    isDark -> Color.parseColor("#0B0F17")
+                    isDark -> Color.parseColor("#161B26")
                     else -> Color.parseColor("#EEF2F6")
                 }
             )

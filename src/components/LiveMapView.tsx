@@ -90,14 +90,12 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
     });
 
     streetTileRef.current = L.tileLayer(
-      isDark
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       {
         maxZoom: 20,
         maxNativeZoom: 19,
-        subdomains: 'abcd',
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        className: 'wristnav-street-tiles',
+        attribution: '&copy; OpenStreetMap contributors',
       }
     ).addTo(map);
 
@@ -159,17 +157,6 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
       if (!map.hasLayer(street)) street.addTo(map);
     }
   }, [baseLayer, useGoogle]);
-
-  // Swap CartoDB Voyager (light) <-> Dark Matter (dark) when theme toggles
-  useEffect(() => {
-    const street = streetTileRef.current;
-    if (!street) return;
-    street.setUrl(
-      isDark
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
-    );
-  }, [isDark, useGoogle]);
 
   // Click-to-pick origin/destination
   useEffect(() => {

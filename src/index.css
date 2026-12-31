@@ -34,7 +34,11 @@
 }
 
 .dark .leaflet-container {
-  background-color: #0b0f17;
+  background-color: #161b26;
+}
+
+.dark .wristnav-street-tiles {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(85%);
 }
 
 .leaflet-control-zoom {
