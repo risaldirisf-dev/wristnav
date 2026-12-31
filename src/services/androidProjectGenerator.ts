@@ -978,10 +978,15 @@ import java.util.UUID
 class WatchBridgeManager(private val context: Context) {
 
     companion object {
-        const val CHANNEL_WATCH_NAV = "wrist_nav_watch_alert"
+        const val CHANNEL_WATCH_NAV = "wrist_nav_watch_alert_v2"
         const val WATCH_ALERT_NOTIFICATION_ID = 5051
         val BATTERY_SERVICE_UUID: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
         val BATTERY_LEVEL_CHAR_UUID: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
+
+        @Volatile
+        private var alertSeq: Int = 0
+        @Volatile
+        private var lastNotificationId: Int = -1
     }
 
     private val notificationManager =
@@ -1005,6 +1010,8 @@ class WatchBridgeManager(private val context: Context) {
             ).apply {
                 description = "Di-mirror ke Redmi Watch 5 Active melalui aplikasi Mi Fitness"
                 enableVibration(true)
+                vibrationPattern = longArrayOf(0, 220, 100, 220)
+                setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             notificationManager.createNotificationChannel(navAlertChannel)
@@ -1034,6 +1041,20 @@ class WatchBridgeManager(private val context: Context) {
     }
 
     private fun dispatchRaw(title: String, body: String, forceAlert: Boolean) {
+        val now = System.currentTimeMillis()
+        // Mi Fitness pada HyperOS sering mengabaikan update pada ID notifikasi yang sama.
+        // Rotasi ID + cancel ID lama agar setiap belokan terbaca sebagai notifikasi baru & bergetar di jam.
+        val nextId = if (forceAlert) {
+            val prevId = lastNotificationId
+            if (prevId != -1) {
+                notificationManager.cancel(prevId)
+            }
+            alertSeq = (alertSeq + 1) % 2
+            (WATCH_ALERT_NOTIFICATION_ID + alertSeq).also { lastNotificationId = it }
+        } else {
+            if (lastNotificationId != -1) lastNotificationId else WATCH_ALERT_NOTIFICATION_ID.also { lastNotificationId = it }
+        }
+
         val notification = NotificationCompat.Builder(context, CHANNEL_WATCH_NAV)
             .setSmallIcon(R.drawable.ic_stat_wristnav)
             .setContentTitle(title)
@@ -1041,12 +1062,15 @@ class WatchBridgeManager(private val context: Context) {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setWhen(now)
+            .setShowWhen(true)
+            .setAutoCancel(true)
             .setOnlyAlertOnce(!forceAlert)
             .setOngoing(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
 
-        notificationManager.notify(WATCH_ALERT_NOTIFICATION_ID, notification)
+        notificationManager.notify(nextId, notification)
 
         // Broadcast opsional bagi pengguna Gadgetbridge (Xiaomi Protobuf)
         val gbIntent = Intent("nodomain.freeyourgadget.gadgetbridge.ACTION_NOTIFICATION").apply {
@@ -1521,6 +1545,7 @@ class NavigationForegroundService : Service() {
       content: `package id.wristnav.rw5active.service
 
 import android.app.Notification
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -1629,6 +1654,15 @@ object GoogleMapsRelayStore {
         }
     }
 
+    fun ensureRebind(context: Context) {
+        if (!isPermissionGranted(context)) return
+        try {
+            val cn = ComponentName(context.applicationContext, GoogleMapsNotificationListener::class.java)
+            NotificationListenerService.requestRebind(cn)
+        } catch (_: Exception) {
+        }
+    }
+
     fun sendTestForward(context: Context) {
         val title = "⬅️ 200 m • Belok kiri"
         val body = "Jl. Jend. Sudirman | 12 mnt · 4,2 km (Tes Google Maps)"
@@ -1655,12 +1689,13 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         )
 
         private val NAV_KEYWORDS = listOf(
-            "belok", "turn", "lurus", "straight", "continue", "head ", "terus",
+            "belok", "turn", "lurus", "straight", "continue", "head", "terus",
+            "ke arah", "barat", "timur", "utara", "selatan", "ikuti", "ambil", "masuk", "tetap",
             "bundaran", "roundabout", "putar balik", "u-turn", "uturn",
             "agak kiri", "slight left", "keep left", "tetap di kiri",
             "agak kanan", "slight right", "keep right", "tetap di kanan",
             "tiba", "arrived", "tujuan", "destination", "keluar", "exit",
-            "menuju", "toward", "onto", "ke jl", "ke jalan", "on jl"
+            "menuju", "toward", "onto", "ke jl", "ke jalan", "on jl", "mnt", "min", "eta"
         )
     }
 
@@ -1680,6 +1715,13 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         super.onListenerConnected()
         GoogleMapsRelayStore.load(this)
         GoogleMapsRelayStore.setListenerConnected(true)
+        // Langsung cek apakah ada notifikasi navigasi Google Maps yang sudah aktif saat service terhubung
+        try {
+            activeNotifications
+                ?.filter { it.packageName == GOOGLE_MAPS_PACKAGE }
+                ?.forEach { onNotificationPosted(it) }
+        } catch (_: Exception) {
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -1706,9 +1748,9 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         val elapsed = now - lastForwardTimeMs
 
         if (sameSignature) return
-        if (!maneuverChanged && !enteredCriticalBucket && elapsed < 4000L) return
+        if (!maneuverChanged && !enteredCriticalBucket && elapsed < 3500L) return
 
-        val shouldAlert = maneuverChanged || enteredCriticalBucket || lastForwardTimeMs == 0L
+        val shouldAlert = maneuverChanged || enteredCriticalBucket || lastForwardTimeMs == 0L || elapsed >= 12000L
         watchBridge.pushExternalNavAlert(parsed.title, parsed.body, forceAlert = shouldAlert)
         GoogleMapsRelayStore.setActiveForwarding(true)
         GoogleMapsRelayStore.recordForwarded(parsed.title, parsed.body)
@@ -1731,14 +1773,27 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
     private fun parseGoogleMapsNotification(notification: Notification): ParsedGoogleMapsNav? {
         val extras = notification.extras ?: return null
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val titleBig = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
         val infoText = extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.trim().orEmpty()
+        val summaryText = extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString()?.trim().orEmpty()
+        val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.joinToString(" · ")
+            .orEmpty()
 
-        val primaryText = if (bigText.length >= text.length) bigText else text
-        val combined = listOf(title, primaryText, subText, infoText)
+        val bestTitle = if (titleBig.length > title.length) titleBig else title
+        val primaryText = listOf(bigText, text, lines)
             .filter { it.isNotBlank() }
+            .maxByOrNull { it.length }
+            .orEmpty()
+
+        val combined = listOf(bestTitle, primaryText, subText, infoText, summaryText)
+            .filter { it.isNotBlank() }
+            .distinct()
             .joinToString(" · ")
         if (combined.isBlank()) return null
 
@@ -1750,8 +1805,8 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         val hasDistance = DISTANCE_REGEX.containsMatchIn(combined)
         val hasNavKeyword = NAV_KEYWORDS.any { lower.contains(it) }
 
-        // Terima jika jelas notifikasi navigasi (ongoing + arah/jarak, atau kategori navigasi)
-        if (!isNavCategory && !(isOngoing && (hasDistance || hasNavKeyword)) && !(hasDistance && hasNavKeyword)) {
+        // Terima semua notifikasi navigasi ongoing Google Maps (selama bukan ulasan/unduh/linimasa)
+        if (!isNavCategory && !isOngoing && !(hasDistance && hasNavKeyword)) {
             return null
         }
 
@@ -2740,6 +2795,7 @@ fun WristNavApp(
     val trips by tripDao.observeAllTrips().collectAsState(initial = emptyList())
 
     val gmapsEnabled by GoogleMapsRelayStore.enabled.collectAsState()
+    val gmapsConnected by GoogleMapsRelayStore.listenerConnected.collectAsState()
     val gmapsActive by GoogleMapsRelayStore.activeForwarding.collectAsState()
     val gmapsLastTitle by GoogleMapsRelayStore.lastTitle.collectAsState()
     val gmapsLastBody by GoogleMapsRelayStore.lastBody.collectAsState()
@@ -2750,6 +2806,7 @@ fun WristNavApp(
     LaunchedEffect(Unit) {
         GoogleMapsRelayStore.load(context)
         hasNotifAccess = GoogleMapsRelayStore.isPermissionGranted(context)
+        if (hasNotifAccess) GoogleMapsRelayStore.ensureRebind(context)
     }
 
     DisposableEffect(context) {
@@ -2757,6 +2814,7 @@ fun WristNavApp(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotifAccess = GoogleMapsRelayStore.isPermissionGranted(context)
+                if (hasNotifAccess) GoogleMapsRelayStore.ensureRebind(context)
             }
         }
         lifecycle?.addObserver(observer)
@@ -3564,12 +3622,14 @@ fun WristNavApp(
                                                 !hasNotifAccess -> "Perlu izin Akses Notifikasi"
                                                 !gmapsEnabled -> "Nonaktif"
                                                 gmapsActive -> "Aktif meneruskan rute Google Maps"
-                                                else -> "Siap • Buka Google Maps & mulai rute"
+                                                gmapsConnected -> "Layanan terhubung • Menunggu Google Maps"
+                                                else -> "Izin aktif • Ketuk Tes atau buka ulang Akses Notifikasi"
                                             },
                                             fontSize = 12.sp,
                                             color = when {
                                                 !hasNotifAccess -> WristColors.Amber
-                                                hasNotifAccess && gmapsEnabled -> WristColors.Emerald
+                                                hasNotifAccess && gmapsEnabled && gmapsConnected -> WristColors.Emerald
+                                                hasNotifAccess && gmapsEnabled -> WristColors.NavBlue
                                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                                             }
                                         )
@@ -3619,6 +3679,19 @@ fun WristNavApp(
                                         Spacer(Modifier.width(8.dp))
                                         Text("Tes Teruskan Notif Google Maps", fontWeight = FontWeight.SemiBold)
                                     }
+                                }
+
+                                Surface(
+                                    color = WristColors.Amber.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Penting (Redmi/HyperOS): Di Mi Fitness → Perangkat → Notifikasi Aplikasi, aktifkan Wrist Navigation dan MATIKAN 'Terima hanya saat layar terkunci' agar notif tetap masuk saat Google Maps terbuka.",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(11.dp)
+                                    )
                                 }
 
                                 if (gmapsLastTitle.isNotBlank()) {

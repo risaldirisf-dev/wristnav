@@ -175,6 +175,7 @@ fun WristNavApp(
     val trips by tripDao.observeAllTrips().collectAsState(initial = emptyList())
 
     val gmapsEnabled by GoogleMapsRelayStore.enabled.collectAsState()
+    val gmapsConnected by GoogleMapsRelayStore.listenerConnected.collectAsState()
     val gmapsActive by GoogleMapsRelayStore.activeForwarding.collectAsState()
     val gmapsLastTitle by GoogleMapsRelayStore.lastTitle.collectAsState()
     val gmapsLastBody by GoogleMapsRelayStore.lastBody.collectAsState()
@@ -185,6 +186,7 @@ fun WristNavApp(
     LaunchedEffect(Unit) {
         GoogleMapsRelayStore.load(context)
         hasNotifAccess = GoogleMapsRelayStore.isPermissionGranted(context)
+        if (hasNotifAccess) GoogleMapsRelayStore.ensureRebind(context)
     }
 
     DisposableEffect(context) {
@@ -192,6 +194,7 @@ fun WristNavApp(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotifAccess = GoogleMapsRelayStore.isPermissionGranted(context)
+                if (hasNotifAccess) GoogleMapsRelayStore.ensureRebind(context)
             }
         }
         lifecycle?.addObserver(observer)
@@ -999,12 +1002,14 @@ fun WristNavApp(
                                                 !hasNotifAccess -> "Perlu izin Akses Notifikasi"
                                                 !gmapsEnabled -> "Nonaktif"
                                                 gmapsActive -> "Aktif meneruskan rute Google Maps"
-                                                else -> "Siap • Buka Google Maps & mulai rute"
+                                                gmapsConnected -> "Layanan terhubung • Menunggu Google Maps"
+                                                else -> "Izin aktif • Ketuk Tes atau buka ulang Akses Notifikasi"
                                             },
                                             fontSize = 12.sp,
                                             color = when {
                                                 !hasNotifAccess -> WristColors.Amber
-                                                hasNotifAccess && gmapsEnabled -> WristColors.Emerald
+                                                hasNotifAccess && gmapsEnabled && gmapsConnected -> WristColors.Emerald
+                                                hasNotifAccess && gmapsEnabled -> WristColors.NavBlue
                                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                                             }
                                         )
@@ -1054,6 +1059,19 @@ fun WristNavApp(
                                         Spacer(Modifier.width(8.dp))
                                         Text("Tes Teruskan Notif Google Maps", fontWeight = FontWeight.SemiBold)
                                     }
+                                }
+
+                                Surface(
+                                    color = WristColors.Amber.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Penting (Redmi/HyperOS): Di Mi Fitness → Perangkat → Notifikasi Aplikasi, aktifkan Wrist Navigation dan MATIKAN 'Terima hanya saat layar terkunci' agar notif tetap masuk saat Google Maps terbuka.",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(11.dp)
+                                    )
                                 }
 
                                 if (gmapsLastTitle.isNotBlank()) {

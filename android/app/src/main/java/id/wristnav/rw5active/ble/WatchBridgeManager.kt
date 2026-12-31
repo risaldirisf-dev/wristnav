@@ -23,10 +23,15 @@ import java.util.UUID
 class WatchBridgeManager(private val context: Context) {
 
     companion object {
-        const val CHANNEL_WATCH_NAV = "wrist_nav_watch_alert"
+        const val CHANNEL_WATCH_NAV = "wrist_nav_watch_alert_v2"
         const val WATCH_ALERT_NOTIFICATION_ID = 5051
         val BATTERY_SERVICE_UUID: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
         val BATTERY_LEVEL_CHAR_UUID: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
+
+        @Volatile
+        private var alertSeq: Int = 0
+        @Volatile
+        private var lastNotificationId: Int = -1
     }
 
     private val notificationManager =
@@ -50,6 +55,8 @@ class WatchBridgeManager(private val context: Context) {
             ).apply {
                 description = "Di-mirror ke Redmi Watch 5 Active melalui aplikasi Mi Fitness"
                 enableVibration(true)
+                vibrationPattern = longArrayOf(0, 220, 100, 220)
+                setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             notificationManager.createNotificationChannel(navAlertChannel)
@@ -79,6 +86,20 @@ class WatchBridgeManager(private val context: Context) {
     }
 
     private fun dispatchRaw(title: String, body: String, forceAlert: Boolean) {
+        val now = System.currentTimeMillis()
+        // Mi Fitness pada HyperOS sering mengabaikan update pada ID notifikasi yang sama.
+        // Rotasi ID + cancel ID lama agar setiap belokan terbaca sebagai notifikasi baru & bergetar di jam.
+        val nextId = if (forceAlert) {
+            val prevId = lastNotificationId
+            if (prevId != -1) {
+                notificationManager.cancel(prevId)
+            }
+            alertSeq = (alertSeq + 1) % 2
+            (WATCH_ALERT_NOTIFICATION_ID + alertSeq).also { lastNotificationId = it }
+        } else {
+            if (lastNotificationId != -1) lastNotificationId else WATCH_ALERT_NOTIFICATION_ID.also { lastNotificationId = it }
+        }
+
         val notification = NotificationCompat.Builder(context, CHANNEL_WATCH_NAV)
             .setSmallIcon(R.drawable.ic_stat_wristnav)
             .setContentTitle(title)
@@ -86,12 +107,15 @@ class WatchBridgeManager(private val context: Context) {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setWhen(now)
+            .setShowWhen(true)
+            .setAutoCancel(true)
             .setOnlyAlertOnce(!forceAlert)
             .setOngoing(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
 
-        notificationManager.notify(WATCH_ALERT_NOTIFICATION_ID, notification)
+        notificationManager.notify(nextId, notification)
 
         // Broadcast opsional bagi pengguna Gadgetbridge (Xiaomi Protobuf)
         val gbIntent = Intent("nodomain.freeyourgadget.gadgetbridge.ACTION_NOTIFICATION").apply {

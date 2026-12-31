@@ -1,6 +1,7 @@
 package id.wristnav.rw5active.service
 
 import android.app.Notification
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -109,6 +110,15 @@ object GoogleMapsRelayStore {
         }
     }
 
+    fun ensureRebind(context: Context) {
+        if (!isPermissionGranted(context)) return
+        try {
+            val cn = ComponentName(context.applicationContext, GoogleMapsNotificationListener::class.java)
+            NotificationListenerService.requestRebind(cn)
+        } catch (_: Exception) {
+        }
+    }
+
     fun sendTestForward(context: Context) {
         val title = "⬅️ 200 m • Belok kiri"
         val body = "Jl. Jend. Sudirman | 12 mnt · 4,2 km (Tes Google Maps)"
@@ -135,12 +145,13 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         )
 
         private val NAV_KEYWORDS = listOf(
-            "belok", "turn", "lurus", "straight", "continue", "head ", "terus",
+            "belok", "turn", "lurus", "straight", "continue", "head", "terus",
+            "ke arah", "barat", "timur", "utara", "selatan", "ikuti", "ambil", "masuk", "tetap",
             "bundaran", "roundabout", "putar balik", "u-turn", "uturn",
             "agak kiri", "slight left", "keep left", "tetap di kiri",
             "agak kanan", "slight right", "keep right", "tetap di kanan",
             "tiba", "arrived", "tujuan", "destination", "keluar", "exit",
-            "menuju", "toward", "onto", "ke jl", "ke jalan", "on jl"
+            "menuju", "toward", "onto", "ke jl", "ke jalan", "on jl", "mnt", "min", "eta"
         )
     }
 
@@ -160,6 +171,13 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         super.onListenerConnected()
         GoogleMapsRelayStore.load(this)
         GoogleMapsRelayStore.setListenerConnected(true)
+        // Langsung cek apakah ada notifikasi navigasi Google Maps yang sudah aktif saat service terhubung
+        try {
+            activeNotifications
+                ?.filter { it.packageName == GOOGLE_MAPS_PACKAGE }
+                ?.forEach { onNotificationPosted(it) }
+        } catch (_: Exception) {
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -186,9 +204,9 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         val elapsed = now - lastForwardTimeMs
 
         if (sameSignature) return
-        if (!maneuverChanged && !enteredCriticalBucket && elapsed < 4000L) return
+        if (!maneuverChanged && !enteredCriticalBucket && elapsed < 3500L) return
 
-        val shouldAlert = maneuverChanged || enteredCriticalBucket || lastForwardTimeMs == 0L
+        val shouldAlert = maneuverChanged || enteredCriticalBucket || lastForwardTimeMs == 0L || elapsed >= 12000L
         watchBridge.pushExternalNavAlert(parsed.title, parsed.body, forceAlert = shouldAlert)
         GoogleMapsRelayStore.setActiveForwarding(true)
         GoogleMapsRelayStore.recordForwarded(parsed.title, parsed.body)
@@ -211,14 +229,27 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
     private fun parseGoogleMapsNotification(notification: Notification): ParsedGoogleMapsNav? {
         val extras = notification.extras ?: return null
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val titleBig = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
         val infoText = extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.trim().orEmpty()
+        val summaryText = extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString()?.trim().orEmpty()
+        val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.joinToString(" · ")
+            .orEmpty()
 
-        val primaryText = if (bigText.length >= text.length) bigText else text
-        val combined = listOf(title, primaryText, subText, infoText)
+        val bestTitle = if (titleBig.length > title.length) titleBig else title
+        val primaryText = listOf(bigText, text, lines)
             .filter { it.isNotBlank() }
+            .maxByOrNull { it.length }
+            .orEmpty()
+
+        val combined = listOf(bestTitle, primaryText, subText, infoText, summaryText)
+            .filter { it.isNotBlank() }
+            .distinct()
             .joinToString(" · ")
         if (combined.isBlank()) return null
 
@@ -230,8 +261,8 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         val hasDistance = DISTANCE_REGEX.containsMatchIn(combined)
         val hasNavKeyword = NAV_KEYWORDS.any { lower.contains(it) }
 
-        // Terima jika jelas notifikasi navigasi (ongoing + arah/jarak, atau kategori navigasi)
-        if (!isNavCategory && !(isOngoing && (hasDistance || hasNavKeyword)) && !(hasDistance && hasNavKeyword)) {
+        // Terima semua notifikasi navigasi ongoing Google Maps (selama bukan ulasan/unduh/linimasa)
+        if (!isNavCategory && !isOngoing && !(hasDistance && hasNavKeyword)) {
             return null
         }
 
