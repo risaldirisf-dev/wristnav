@@ -267,6 +267,7 @@ fun WristNavApp(
                             headingDeg = navState.headingDeg,
                             isNavigating = navState.isNavigating,
                             useSatellite = useSatellite,
+                            isDark = isDark,
                             recenterTrigger = recenterTrigger,
                             modifier = Modifier.fillMaxSize(),
                             onTapMap = { tapped ->

@@ -18,6 +18,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import id.wristnav.rw5active.R
 import id.wristnav.rw5active.ble.WatchBridgeManager
 import id.wristnav.rw5active.data.db.TripDatabase
 import id.wristnav.rw5active.data.db.TripEntity
@@ -307,7 +308,7 @@ class NavigationForegroundService : Service() {
 
     private fun buildNotification(s: NavigationSnapshot): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(R.drawable.ic_stat_wristnav)
             .setContentTitle("Wrist Navigation aktif")
             .setContentText("${s.maneuver.label} • ${GeoMath.formatDistance(s.nextTurnDistanceMeters.toDouble())} • ${s.speedKmh} km/j")
             .setOngoing(true)

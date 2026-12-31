@@ -61,6 +61,7 @@ import { SettingsView } from './components/SettingsView';
 import { ConnectionView } from './components/ConnectionView';
 import { HistoryView } from './components/HistoryView';
 import { AndroidProjectView } from './components/AndroidProjectView';
+import { AppLogo } from './components/AppLogo';
 
 const STORAGE_SETTINGS_KEY = 'wristnav_settings_v1';
 const STORAGE_HISTORY_KEY = 'wristnav_history_v1';
@@ -118,6 +119,13 @@ function loadSavedHistory(): TripRecord[] {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('beranda');
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
       return localStorage.getItem(STORAGE_THEME_KEY) === 'dark';
@@ -770,6 +778,22 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F3F4F6] text-slate-900 dark:bg-[#0B0F17] dark:text-slate-100 transition-colors">
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
       {/* Top Bar Contract: Single-line brand — nav links — 1 primary theme action */}
       <header className="sticky top-0 z-40 h-16 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
@@ -779,9 +803,10 @@ export default function App() {
               e.preventDefault();
               setActiveTab('beranda');
             }}
-            className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
           >
-            Wrist Navigation
+            <AppLogo size={32} className="rounded-lg shadow-sm" />
+            <span>Wrist Navigation</span>
           </a>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
@@ -1120,6 +1145,7 @@ export default function App() {
               <div className="lg:col-span-8 flex flex-col gap-4 min-h-[460px]">
                 <div className="flex-1 min-h-[420px]">
                   <LiveMapView
+                    isDark={isDark}
                     origin={origin}
                     destination={destination}
                     routes={routes}

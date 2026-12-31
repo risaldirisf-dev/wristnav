@@ -2,8 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Check, Layers, X } from 'lucide-react';
 import { ComputedRoute, LatLng, LiveNavigationState } from '../types/navigation';
+import { GoogleMapCanvas } from './GoogleMapCanvas';
+
+const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() || '';
 
 interface LiveMapViewProps {
+  isDark?: boolean;
   origin: LatLng;
   destination: LatLng;
   routes: ComputedRoute[];
@@ -21,6 +25,7 @@ interface LiveMapViewProps {
 }
 
 export const LiveMapView: React.FC<LiveMapViewProps> = ({
+  isDark = false,
   origin,
   destination,
   routes,
@@ -48,8 +53,13 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
   const lastCenteredRouteIdRef = useRef<string | null>(null);
   const onOriginDragEndRef = useRef(onOriginDragEnd);
 
+  const [provider, setProvider] = useState<'google' | 'osm'>(
+    GOOGLE_MAPS_API_KEY ? 'google' : 'osm'
+  );
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [baseLayer, setBaseLayer] = useState<'street' | 'satellite'>('street');
   const [centerCoords, setCenterCoords] = useState<LatLng>(origin);
+  const useGoogle = provider === 'google' && Boolean(GOOGLE_MAPS_API_KEY);
 
   useEffect(() => {
     onOriginDragEndRef.current = onOriginDragEnd;
@@ -67,9 +77,9 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
     }
   }, [centerPinMode, origin.lat, origin.lng]);
 
-  // Initialize Leaflet Map once
+  // Initialize Leaflet Map only when OSM fallback is active (mutually exclusive from Google Maps)
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    if (useGoogle || !containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
       center: [origin.lat, origin.lng],
@@ -79,11 +89,17 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
       attributionControl: true,
     });
 
-    streetTileRef.current = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 20,
-      maxNativeZoom: 19,
-      attribution: '&copy; OpenStreetMap',
-    }).addTo(map);
+    streetTileRef.current = L.tileLayer(
+      isDark
+        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      {
+        maxZoom: 20,
+        maxNativeZoom: 19,
+        subdomains: 'abcd',
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+      }
+    ).addTo(map);
 
     satelliteTileRef.current = L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -123,7 +139,7 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
       accuracyCircleRef.current = null;
       riderMarkerRef.current = null;
     };
-  }, []);
+  }, [useGoogle]);
 
   // Switch between Street (OSM) and Satellite (Esri World Imagery)
   useEffect(() => {
@@ -142,7 +158,18 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
       if (map.hasLayer(labels)) map.removeLayer(labels);
       if (!map.hasLayer(street)) street.addTo(map);
     }
-  }, [baseLayer]);
+  }, [baseLayer, useGoogle]);
+
+  // Swap CartoDB Voyager (light) <-> Dark Matter (dark) when theme toggles
+  useEffect(() => {
+    const street = streetTileRef.current;
+    if (!street) return;
+    street.setUrl(
+      isDark
+        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+    );
+  }, [isDark, useGoogle]);
 
   // Click-to-pick origin/destination
   useEffect(() => {
@@ -160,7 +187,7 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
     return () => {
       map.off('click', handler);
     };
-  }, [pickTarget, onMapClickPick]);
+  }, [pickTarget, onMapClickPick, useGoogle]);
 
   // Focus tightly on origin when user requests precise GPS lock or selects address
   useEffect(() => {
@@ -203,7 +230,7 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
         interactive: false,
       }).addTo(map);
     }
-  }, [origin.lat, origin.lng, originAccuracyMeters]);
+  }, [origin.lat, origin.lng, originAccuracyMeters, useGoogle]);
 
   // Draw route polylines & origin/destination markers
   useEffect(() => {
@@ -317,6 +344,7 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
     navState.status,
     originAccuracyMeters,
     centerPinMode,
+    useGoogle,
   ]);
 
   // Update rider blue navigation arrow marker smoothly
@@ -357,7 +385,58 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
         duration: 0.35,
       });
     }
-  }, [navState.currentPosition, navState.headingDeg, navState.status]);
+  }, [navState.currentPosition, navState.headingDeg, navState.status, useGoogle]);
+
+  if (useGoogle) {
+    return (
+      <div className="relative w-full h-full min-h-[420px] rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+        <GoogleMapCanvas
+          apiKey={GOOGLE_MAPS_API_KEY}
+          isDark={isDark}
+          origin={origin}
+          destination={destination}
+          routes={routes}
+          selectedRouteIndex={selectedRouteIndex}
+          onSelectRoute={onSelectRoute}
+          navState={navState}
+          onMapClickPick={onMapClickPick}
+          onOriginDragEnd={onOriginDragEnd}
+          originAccuracyMeters={originAccuracyMeters}
+          focusOriginTrigger={focusOriginTrigger}
+          pickTarget={pickTarget}
+          centerPinMode={centerPinMode}
+          onCancelCenterPin={onCancelCenterPin}
+          onConfirmCenterPin={onConfirmCenterPin}
+          baseLayer={baseLayer}
+          onToggleBaseLayer={() =>
+            setBaseLayer((prev) => (prev === 'street' ? 'satellite' : 'street'))
+          }
+          onFallbackToOsm={(reason) => {
+            setFallbackNotice(reason);
+            setProvider('osm');
+          }}
+        />
+
+        {/* Provider Switcher: Google Maps / OSM */}
+        <div className="absolute top-3 left-3 z-20 inline-flex rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 p-0.5 shadow-md text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => setProvider('google')}
+            className="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white cursor-pointer"
+          >
+            Google Maps
+          </button>
+          <button
+            type="button"
+            onClick={() => setProvider('osm')}
+            className="px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+          >
+            OSM
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -366,6 +445,35 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
       }`}
     >
       <div ref={containerRef} className="w-full h-full min-h-[420px]" />
+
+      {/* Provider Switcher when key is available */}
+      {GOOGLE_MAPS_API_KEY && (
+        <div className="absolute top-3 left-3 z-[500] inline-flex rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 p-0.5 shadow-md text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => {
+              setFallbackNotice(null);
+              setProvider('google');
+            }}
+            className="px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+          >
+            Google Maps
+          </button>
+          <button
+            type="button"
+            onClick={() => setProvider('osm')}
+            className="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white cursor-pointer"
+          >
+            OSM
+          </button>
+        </div>
+      )}
+
+      {fallbackNotice && (
+        <div className="absolute bottom-3 left-3 right-3 z-[500] px-3 py-2 rounded-xl bg-amber-50/95 border border-amber-200 text-amber-900 text-xs font-medium shadow">
+          {fallbackNotice}
+        </div>
+      )}
 
       {/* Base Layer Toggle: Jalan / Satelit */}
       <button

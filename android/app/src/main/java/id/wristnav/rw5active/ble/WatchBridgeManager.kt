@@ -15,6 +15,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import id.wristnav.rw5active.R
 import id.wristnav.rw5active.model.GeoMath
 import id.wristnav.rw5active.model.NavigationSnapshot
 import java.util.UUID
@@ -75,7 +76,7 @@ class WatchBridgeManager(private val context: Context) {
 
     private fun dispatchRaw(title: String, body: String, forceAlert: Boolean) {
         val notification = NotificationCompat.Builder(context, CHANNEL_WATCH_NAV)
-            .setSmallIcon(android.R.drawable.ic_menu_directions)
+            .setSmallIcon(R.drawable.ic_stat_wristnav)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

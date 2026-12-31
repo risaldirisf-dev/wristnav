@@ -228,6 +228,8 @@ dependencies {
 
     <application
         android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Wrist Navigation"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -250,6 +252,145 @@ dependencies {
             android:foregroundServiceType="location" />
     </application>
 </manifest>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_launcher_background.xml',
+      language: 'xml',
+      description: 'Latar gradasi biru navigasi untuk logo adaptif Wrist Navigation',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="100"
+                android:endY="100"
+                android:startX="8"
+                android:startY="8"
+                android:type="linear">
+                <item android:color="#FF1E3A8A" android:offset="0" />
+                <item android:color="#FF2563EB" android:offset="0.52" />
+                <item android:color="#FF0EA5E9" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#1AFFFFFF"
+        android:pathData="M54,18a36,36 0,1 1,0 72a36,36 0,1 1,0 -72z" />
+    <path
+        android:fillColor="#14FFFFFF"
+        android:pathData="M54,30a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
+</vector>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_launcher_foreground.xml',
+      language: 'xml',
+      description: 'Ikon vektor smartwatch persegi dengan panah navigasi biru-putih & titik GPS hijau',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Top & bottom subtle watch straps -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M43,23h22c2,0 3,1 3,3v5H40v-5c0,-2 1,-3 3,-3zM40,77h28v5c0,2 -1,3 -3,3H43c-2,0 -3,-1 -3,-3v-5z" />
+    <!-- Side digital crown -->
+    <path
+        android:fillColor="#FFE2E8F0"
+        android:pathData="M75.5,47h2.5c1.1,0 2,0.9 2,2v8c0,1.1 -0.9,2 -2,2h-2.5V47z" />
+    <!-- Watch metallic outer bezel -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M43,28h22c6.1,0 11,4.9 11,11v30c0,6.1 -4.9,11 -11,11H43c-6.1,0 -11,-4.9 -11,-11V39c0,-6.1 4.9,-11 11,-11z" />
+    <!-- Deep midnight watch screen -->
+    <path
+        android:fillColor="#FF0F172A"
+        android:pathData="M43.5,31.5h21c4.4,0 8,3.6 8,8v29c0,4.4 -3.6,8 -8,8h-21c-4.4,0 -8,-3.6 -8,-8v-29c0,-4.4 3.6,-8 8,-8z" />
+    <!-- Subtle blue route glow on watch screen -->
+    <path
+        android:fillColor="#333B82F6"
+        android:pathData="M54,39a15,15 0,1 1,0 30a15,15 0,1 1,0 -30z" />
+    <!-- Crisp blue-white navigation arrow -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M54,39L64.5,64.5L54,58.8L43.5,64.5Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,39L64.5,64.5L54,58.8Z" />
+    <!-- Emerald live GPS status dot -->
+    <path
+        android:fillColor="#FF34D399"
+        android:pathData="M65.5,39a3,3 0,1 1,0 6a3,3 0,1 1,0 -6z" />
+</vector>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_launcher_monochrome.xml',
+      language: 'xml',
+      description: 'Varian monokrom untuk ikon bertema Android 13+',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,29h22c5.5,0 10,4.5 10,10v30c0,5.5 -4.5,10 -10,10H43c-5.5,0 -10,-4.5 -10,-10V39c0,-5.5 4.5,-10 10,-10z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,40L64,65L54,59.5L44,65Z" />
+</vector>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_stat_wristnav.xml',
+      language: 'xml',
+      description: 'Ikon notifikasi status bar putih polos untuk Android & Redmi Watch 5 Active',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2L4,21L12,17L20,21Z" />
+</vector>
+`,
+    },
+    {
+      path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+      language: 'xml',
+      description: 'Adaptive launcher icon (Android 8.0+)',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>
+`,
+    },
+    {
+      path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml',
+      language: 'xml',
+      description: 'Adaptive round launcher icon (Android 8.0+)',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>
 `,
     },
     {
@@ -788,6 +929,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import id.wristnav.rw5active.R
 import id.wristnav.rw5active.model.GeoMath
 import id.wristnav.rw5active.model.NavigationSnapshot
 import java.util.UUID
@@ -848,7 +990,7 @@ class WatchBridgeManager(private val context: Context) {
 
     private fun dispatchRaw(title: String, body: String, forceAlert: Boolean) {
         val notification = NotificationCompat.Builder(context, CHANNEL_WATCH_NAV)
-            .setSmallIcon(android.R.drawable.ic_menu_directions)
+            .setSmallIcon(R.drawable.ic_stat_wristnav)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -1024,6 +1166,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import id.wristnav.rw5active.R
 import id.wristnav.rw5active.ble.WatchBridgeManager
 import id.wristnav.rw5active.data.db.TripDatabase
 import id.wristnav.rw5active.data.db.TripEntity
@@ -1313,7 +1456,7 @@ class NavigationForegroundService : Service() {
 
     private fun buildNotification(s: NavigationSnapshot): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(R.drawable.ic_stat_wristnav)
             .setContentTitle("Wrist Navigation aktif")
             .setContentText("\${s.maneuver.label} • \${GeoMath.formatDistance(s.nextTurnDistanceMeters.toDouble())} • \${s.speedKmh} km/j")
             .setOngoing(true)
@@ -1392,7 +1535,7 @@ fun WristNavigationTheme(
     {
       path: 'app/src/main/java/id/wristnav/rw5active/ui/screens/MapComposable.kt',
       language: 'kotlin',
-      description: 'Peta OSMDroid modern dengan pin vektor custom, garis rute glow biru, panah arah GPS berputar, dan layer Satelit',
+      description: 'Peta modern gaya Google Maps (CartoDB Voyager Terang, Dark Matter Malam, Esri Satelit + label jalan) dengan pin vektor & garis rute glow biru',
       content: `package id.wristnav.rw5active.ui.screens
 
 import android.content.Context
@@ -1412,8 +1555,8 @@ import id.wristnav.rw5active.model.ComputedRoute
 import id.wristnav.rw5active.model.LatLngPoint
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.tileprovider.MapTileProviderBasic
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
@@ -1422,7 +1565,52 @@ import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.TilesOverlay
 import kotlin.math.roundToInt
+
+// Gaya terang bersih & modern menyerupai Google Maps (CartoDB Voyager, gratis tanpa API key)
+private val VoyagerLightSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
+    "CartoVoyagerLight",
+    0,
+    19,
+    256,
+    ".png",
+    arrayOf(
+        "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
+        "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
+        "https://c.basemaps.cartocdn.com/rastertiles/voyager/",
+        "https://d.basemaps.cartocdn.com/rastertiles/voyager/"
+    )
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        val z = MapTileIndex.getZoom(pMapTileIndex)
+        val x = MapTileIndex.getX(pMapTileIndex)
+        val y = MapTileIndex.getY(pMapTileIndex)
+        return "\$baseUrl\$z/\$x/\$y.png"
+    }
+}
+
+// Gaya malam kontras tinggi untuk berkendara malam (CartoDB Dark Matter, gratis tanpa API key)
+private val DarkMatterSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
+    "CartoDarkMatter",
+    0,
+    19,
+    256,
+    ".png",
+    arrayOf(
+        "https://a.basemaps.cartocdn.com/dark_all/",
+        "https://b.basemaps.cartocdn.com/dark_all/",
+        "https://c.basemaps.cartocdn.com/dark_all/",
+        "https://d.basemaps.cartocdn.com/dark_all/"
+    )
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        val z = MapTileIndex.getZoom(pMapTileIndex)
+        val x = MapTileIndex.getX(pMapTileIndex)
+        val y = MapTileIndex.getY(pMapTileIndex)
+        return "\$baseUrl\$z/\$x/\$y.png"
+    }
+}
 
 private val EsriSatelliteSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
     "EsriWorldImagery",
@@ -1440,8 +1628,25 @@ private val EsriSatelliteSource: OnlineTileSourceBase = object : OnlineTileSourc
     }
 }
 
+// Layer garis & nama jalan transparan di atas citra satelit (Esri Transportation)
+private val EsriRoadLabelsSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
+    "EsriRoadLabels",
+    0,
+    19,
+    256,
+    "",
+    arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/")
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        val z = MapTileIndex.getZoom(pMapTileIndex)
+        val x = MapTileIndex.getX(pMapTileIndex)
+        val y = MapTileIndex.getY(pMapTileIndex)
+        return "\$baseUrl\$z/\$y/\$x"
+    }
+}
+
 private fun createDotMarker(context: Context, fillColor: Int, haloColor: Int): BitmapDrawable {
-    val size = (34 * context.resources.displayMetrics.density).toInt().coerceAtLeast(64)
+    val size = (36 * context.resources.displayMetrics.density).toInt().coerceAtLeast(68)
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     val cx = size / 2f
@@ -1451,28 +1656,28 @@ private fun createDotMarker(context: Context, fillColor: Int, haloColor: Int): B
     val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
 
-    canvas.drawCircle(cx, cy, size * 0.44f, haloPaint)
-    canvas.drawCircle(cx, cy, size * 0.27f, borderPaint)
+    canvas.drawCircle(cx, cy, size * 0.45f, haloPaint)
+    canvas.drawCircle(cx, cy, size * 0.28f, borderPaint)
     canvas.drawCircle(cx, cy, size * 0.19f, fillPaint)
     return BitmapDrawable(context.resources, bmp)
 }
 
 private fun createNavigationArrow(context: Context, headingDeg: Float): BitmapDrawable {
-    val size = (44 * context.resources.displayMetrics.density).toInt().coerceAtLeast(88)
+    val size = (46 * context.resources.displayMetrics.density).toInt().coerceAtLeast(92)
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     val cx = size / 2f
     val cy = size / 2f
 
-    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(65, 37, 99, 235) }
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(72, 37, 99, 235) }
     val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#DBEAFE")
+        color = Color.parseColor("#BFDBFE")
         style = Paint.Style.STROKE
-        strokeWidth = size * 0.05f
+        strokeWidth = size * 0.055f
     }
 
-    canvas.drawCircle(cx, cy, size * 0.44f, shadowPaint)
+    canvas.drawCircle(cx, cy, size * 0.45f, shadowPaint)
     canvas.drawCircle(cx, cy, size * 0.36f, discPaint)
     canvas.drawCircle(cx, cy, size * 0.36f, ringPaint)
 
@@ -1501,15 +1706,17 @@ fun OsmNavigationMap(
     headingDeg: Float,
     isNavigating: Boolean,
     useSatellite: Boolean,
+    isDark: Boolean = false,
     recenterTrigger: Int,
     modifier: Modifier = Modifier,
     onTapMap: (LatLngPoint) -> Unit
 ) {
     val context = LocalContext.current
     val mapView = remember {
-        Configuration.getInstance().userAgentValue = "WristNavigation-RW5Active/1.0"
+        Configuration.getInstance().userAgentValue = "WristNavigation-RW5Active/1.1"
         MapView(context).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
+            setTileSource(if (isDark) DarkMatterSource else VoyagerLightSource)
+            setBackgroundColor(if (isDark) Color.parseColor("#0B0F17") else Color.parseColor("#EEF2F6"))
             setMultiTouchControls(true)
             isTilesScaledToDpi = true
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
@@ -1518,18 +1725,26 @@ fun OsmNavigationMap(
         }
     }
 
+    val satelliteLabelsOverlay = remember {
+        val provider = MapTileProviderBasic(context.applicationContext, EsriRoadLabelsSource)
+        TilesOverlay(provider, context.applicationContext).apply {
+            loadingBackgroundColor = Color.TRANSPARENT
+            loadingLineColor = Color.TRANSPARENT
+        }
+    }
+
     val originDrawable = remember {
         createDotMarker(
             context,
             Color.parseColor("#10B981"),
-            Color.argb(65, 16, 185, 129)
+            Color.argb(72, 16, 185, 129)
         )
     }
     val destDrawable = remember {
         createDotMarker(
             context,
             Color.parseColor("#EF4444"),
-            Color.argb(65, 239, 68, 68)
+            Color.argb(72, 239, 68, 68)
         )
     }
     val headingBucket = (((headingDeg / 5f).roundToInt() * 5) % 360 + 360) % 360
@@ -1551,12 +1766,27 @@ fun OsmNavigationMap(
         factory = { mapView },
         modifier = modifier,
         update = { map ->
-            val desiredSource = if (useSatellite) EsriSatelliteSource else TileSourceFactory.MAPNIK
+            val desiredSource = when {
+                useSatellite -> EsriSatelliteSource
+                isDark -> DarkMatterSource
+                else -> VoyagerLightSource
+            }
             if (map.tileProvider.tileSource.name() != desiredSource.name()) {
                 map.setTileSource(desiredSource)
             }
+            map.setBackgroundColor(
+                when {
+                    useSatellite -> Color.parseColor("#0F172A")
+                    isDark -> Color.parseColor("#0B0F17")
+                    else -> Color.parseColor("#EEF2F6")
+                }
+            )
 
             map.overlays.clear()
+
+            if (useSatellite) {
+                map.overlays.add(satelliteLabelsOverlay)
+            }
 
             map.overlays.add(MapEventsOverlay(object : MapEventsReceiver {
                 override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
@@ -1567,25 +1797,33 @@ fun OsmNavigationMap(
                 override fun longPressHelper(p: GeoPoint): Boolean = false
             }))
 
-            // Garis rute dengan efek glow biru seperti G Navigation
+            // Garis rute ala Google Maps: glow lembut + casing biru tua + inti biru cerah
             route?.let { r ->
                 if (r.geometry.size >= 2) {
                     val geoPoints = r.geometry.map { GeoPoint(it.lat, it.lng) }
                     val glowLine = Polyline().apply {
-                        outlinePaint.color = Color.argb(72, 14, 165, 233)
-                        outlinePaint.strokeWidth = 24f
+                        outlinePaint.color = Color.argb(if (useSatellite || isDark) 96 else 65, 56, 189, 248)
+                        outlinePaint.strokeWidth = 28f
+                        outlinePaint.strokeCap = Paint.Cap.ROUND
+                        outlinePaint.strokeJoin = Paint.Join.ROUND
+                        setPoints(geoPoints)
+                    }
+                    val casingLine = Polyline().apply {
+                        outlinePaint.color = Color.parseColor(if (isDark || useSatellite) "#FFFFFF" else "#1E40AF")
+                        outlinePaint.strokeWidth = 16f
                         outlinePaint.strokeCap = Paint.Cap.ROUND
                         outlinePaint.strokeJoin = Paint.Join.ROUND
                         setPoints(geoPoints)
                     }
                     val coreLine = Polyline().apply {
-                        outlinePaint.color = Color.parseColor("#2563EB")
+                        outlinePaint.color = Color.parseColor(if (isDark || useSatellite) "#2563EB" else "#3B82F6")
                         outlinePaint.strokeWidth = 11f
                         outlinePaint.strokeCap = Paint.Cap.ROUND
                         outlinePaint.strokeJoin = Paint.Join.ROUND
                         setPoints(geoPoints)
                     }
                     map.overlays.add(glowLine)
+                    map.overlays.add(casingLine)
                     map.overlays.add(coreLine)
 
                     val key = "\${r.totalDistanceMeters}-\${r.geometry.first().lat}-\${r.geometry.last().lat}"
@@ -1594,7 +1832,7 @@ fun OsmNavigationMap(
                         val box = BoundingBox.fromGeoPoints(geoPoints)
                         map.post {
                             try {
-                                map.zoomToBoundingBox(box, true, 120)
+                                map.zoomToBoundingBox(box, true, 160)
                             } catch (_: Exception) {
                                 map.controller.animateTo(GeoPoint(origin.lat, origin.lng))
                             }
@@ -2234,6 +2472,7 @@ fun WristNavApp(
                             headingDeg = navState.headingDeg,
                             isNavigating = navState.isNavigating,
                             useSatellite = useSatellite,
+                            isDark = isDark,
                             recenterTrigger = recenterTrigger,
                             modifier = Modifier.fillMaxSize(),
                             onTapMap = { tapped ->
