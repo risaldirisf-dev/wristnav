@@ -7,6 +7,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -184,6 +185,16 @@ object GeoMath {
         }
         val rounded = if (meters < 50.0) (meters / 5.0).toInt() * 5 else (meters / 10.0).toInt() * 10
         return "${rounded.coerceAtLeast(0)} m"
+    }
+
+    fun formatDuration(seconds: Double): String {
+        val mins = (seconds / 60.0).roundToInt().coerceAtLeast(1)
+        if (mins >= 60) {
+            val h = mins / 60
+            val m = mins % 60
+            return if (m == 0) "$h jam" else "$h jam $m mnt"
+        }
+        return "$mins mnt"
     }
 
     fun formatEtaClock(remainingSeconds: Double): String {

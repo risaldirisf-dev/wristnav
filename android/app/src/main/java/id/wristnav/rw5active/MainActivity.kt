@@ -640,7 +640,7 @@ fun WristNavApp(
                                                 .padding(horizontal = 14.dp)
                                         ) {
                                             Text(
-                                                "ETA ${navState.etaClock} · ${navState.remainingMinutes} mnt",
+                                                "ETA ${navState.etaClock} · ${GeoMath.formatDuration(navState.remainingMinutes * 60.0)}",
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 fontSize = 16.sp,
                                                 fontWeight = FontWeight.Bold
@@ -730,7 +730,7 @@ fun WristNavApp(
                                                 ) {
                                                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                                                         Text(
-                                                            "${GeoMath.formatDistance(r.totalDistanceMeters)} · ${(r.totalDurationSeconds / 60).toInt().coerceAtLeast(1)} mnt",
+                                                            "${GeoMath.formatDistance(r.totalDistanceMeters)} · ${GeoMath.formatDuration(r.totalDurationSeconds)}",
                                                             color = if (isChosen) WristColors.NavBlue else MaterialTheme.colorScheme.onSurface,
                                                             fontSize = 13.sp,
                                                             fontWeight = FontWeight.Bold

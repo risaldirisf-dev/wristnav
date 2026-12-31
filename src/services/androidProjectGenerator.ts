@@ -406,6 +406,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -583,6 +584,16 @@ object GeoMath {
         }
         val rounded = if (meters < 50.0) (meters / 5.0).toInt() * 5 else (meters / 10.0).toInt() * 10
         return "\${rounded.coerceAtLeast(0)} m"
+    }
+
+    fun formatDuration(seconds: Double): String {
+        val mins = (seconds / 60.0).roundToInt().coerceAtLeast(1)
+        if (mins >= 60) {
+            val h = mins / 60
+            val m = mins % 60
+            return if (m == 0) "\$h jam" else "\$h jam \$m mnt"
+        }
+        return "\$mins mnt"
     }
 
     fun formatEtaClock(remainingSeconds: Double): String {
@@ -795,11 +806,30 @@ class OsrmClient {
 
                     val rawDur = r.optDouble("duration", 60.0)
                     val totalDist = r.optDouble("distance", 0.0)
+                    val distKm = totalDist / 1000.0
                     val adjustedDur = when (mode) {
-                        TransportMode.MOTORCYCLE -> (rawDur * 0.82).coerceAtLeast(60.0)
-                        TransportMode.CAR -> (rawDur * 1.18).coerceAtLeast(60.0)
-                        TransportMode.BICYCLE -> (totalDist / (15.0 / 3.6)).coerceAtLeast(60.0)
-                        TransportMode.FOOT -> (totalDist / (4.8 / 3.6)).coerceAtLeast(60.0)
+                        TransportMode.MOTORCYCLE -> {
+                            val osrmDur = rawDur * 1.32
+                            val maxAvgKmh = when {
+                                distKm < 15.0 -> 32.0
+                                distKm <= 60.0 -> 42.0
+                                else -> 48.0
+                            }
+                            val minDurFromSpeed = totalDist / (maxAvgKmh / 3.6)
+                            maxOf(osrmDur, minDurFromSpeed).coerceAtLeast(60.0)
+                        }
+                        TransportMode.CAR -> {
+                            val osrmDur = rawDur * 1.25
+                            val maxAvgKmh = when {
+                                distKm < 15.0 -> 35.0
+                                distKm <= 60.0 -> 55.0
+                                else -> 70.0
+                            }
+                            val minDurFromSpeed = totalDist / (maxAvgKmh / 3.6)
+                            maxOf(osrmDur, minDurFromSpeed).coerceAtLeast(60.0)
+                        }
+                        TransportMode.BICYCLE -> (totalDist / (14.5 / 3.6)).coerceAtLeast(60.0)
+                        TransportMode.FOOT -> (totalDist / (4.5 / 3.6)).coerceAtLeast(60.0)
                     }
 
                     parsed.add(
@@ -2845,7 +2875,7 @@ fun WristNavApp(
                                                 .padding(horizontal = 14.dp)
                                         ) {
                                             Text(
-                                                "ETA \${navState.etaClock} · \${navState.remainingMinutes} mnt",
+                                                "ETA \${navState.etaClock} · \${GeoMath.formatDuration(navState.remainingMinutes * 60.0)}",
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 fontSize = 16.sp,
                                                 fontWeight = FontWeight.Bold
@@ -2935,7 +2965,7 @@ fun WristNavApp(
                                                 ) {
                                                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                                                         Text(
-                                                            "\${GeoMath.formatDistance(r.totalDistanceMeters)} · \${(r.totalDurationSeconds / 60).toInt().coerceAtLeast(1)} mnt",
+                                                            "\${GeoMath.formatDistance(r.totalDistanceMeters)} · \${GeoMath.formatDuration(r.totalDurationSeconds)}",
                                                             color = if (isChosen) WristColors.NavBlue else MaterialTheme.colorScheme.onSurface,
                                                             fontSize = 13.sp,
                                                             fontWeight = FontWeight.Bold

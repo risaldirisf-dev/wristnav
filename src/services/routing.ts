@@ -626,15 +626,22 @@ export async function calculateRoutes(
       });
 
       // Realistic Indonesian duration adjustment per mode
+      const distKm = r.distance / 1000;
       let adjustedDuration = r.duration;
       if (mode === 'motorcycle') {
-        adjustedDuration = Math.max(60, Math.round(r.duration * 0.82));
+        const osrmDur = r.duration * 1.32;
+        const maxAvgKmh = distKm < 15 ? 32 : distKm <= 60 ? 42 : 48;
+        const minDurFromSpeed = r.distance / (maxAvgKmh / 3.6);
+        adjustedDuration = Math.max(60, Math.round(Math.max(osrmDur, minDurFromSpeed)));
       } else if (mode === 'car') {
-        adjustedDuration = Math.max(60, Math.round(r.duration * 1.18));
+        const osrmDur = r.duration * 1.25;
+        const maxAvgKmh = distKm < 15 ? 35 : distKm <= 60 ? 55 : 70;
+        const minDurFromSpeed = r.distance / (maxAvgKmh / 3.6);
+        adjustedDuration = Math.max(60, Math.round(Math.max(osrmDur, minDurFromSpeed)));
       } else if (mode === 'bicycle') {
-        adjustedDuration = Math.max(60, Math.round((r.distance / (15 / 3.6))));
+        adjustedDuration = Math.max(60, Math.round(r.distance / (14.5 / 3.6)));
       } else {
-        adjustedDuration = Math.max(60, Math.round((r.distance / (4.8 / 3.6))));
+        adjustedDuration = Math.max(60, Math.round(r.distance / (4.5 / 3.6)));
       }
 
       const label =

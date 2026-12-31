@@ -197,11 +197,30 @@ class OsrmClient {
 
                     val rawDur = r.optDouble("duration", 60.0)
                     val totalDist = r.optDouble("distance", 0.0)
+                    val distKm = totalDist / 1000.0
                     val adjustedDur = when (mode) {
-                        TransportMode.MOTORCYCLE -> (rawDur * 0.82).coerceAtLeast(60.0)
-                        TransportMode.CAR -> (rawDur * 1.18).coerceAtLeast(60.0)
-                        TransportMode.BICYCLE -> (totalDist / (15.0 / 3.6)).coerceAtLeast(60.0)
-                        TransportMode.FOOT -> (totalDist / (4.8 / 3.6)).coerceAtLeast(60.0)
+                        TransportMode.MOTORCYCLE -> {
+                            val osrmDur = rawDur * 1.32
+                            val maxAvgKmh = when {
+                                distKm < 15.0 -> 32.0
+                                distKm <= 60.0 -> 42.0
+                                else -> 48.0
+                            }
+                            val minDurFromSpeed = totalDist / (maxAvgKmh / 3.6)
+                            maxOf(osrmDur, minDurFromSpeed).coerceAtLeast(60.0)
+                        }
+                        TransportMode.CAR -> {
+                            val osrmDur = rawDur * 1.25
+                            val maxAvgKmh = when {
+                                distKm < 15.0 -> 35.0
+                                distKm <= 60.0 -> 55.0
+                                else -> 70.0
+                            }
+                            val minDurFromSpeed = totalDist / (maxAvgKmh / 3.6)
+                            maxOf(osrmDur, minDurFromSpeed).coerceAtLeast(60.0)
+                        }
+                        TransportMode.BICYCLE -> (totalDist / (14.5 / 3.6)).coerceAtLeast(60.0)
+                        TransportMode.FOOT -> (totalDist / (4.5 / 3.6)).coerceAtLeast(60.0)
                     }
 
                     parsed.add(
