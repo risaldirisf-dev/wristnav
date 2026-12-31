@@ -57,6 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -65,6 +68,7 @@ import id.wristnav.rw5active.data.db.TripDatabase
 import id.wristnav.rw5active.haptics.VibrationEngine
 import id.wristnav.rw5active.model.*
 import id.wristnav.rw5active.routing.OsrmClient
+import id.wristnav.rw5active.service.GoogleMapsRelayStore
 import id.wristnav.rw5active.service.NavigationForegroundService
 import id.wristnav.rw5active.ui.screens.OsmNavigationMap
 import id.wristnav.rw5active.ui.screens.WatchPreviewCard
@@ -169,6 +173,30 @@ fun WristNavApp(
     val preventSpam by ActiveRouteStore.preventStraightSpam.collectAsState()
     val gpsIntervalSec by ActiveRouteStore.gpsIntervalSeconds.collectAsState()
     val trips by tripDao.observeAllTrips().collectAsState(initial = emptyList())
+
+    val gmapsEnabled by GoogleMapsRelayStore.enabled.collectAsState()
+    val gmapsActive by GoogleMapsRelayStore.activeForwarding.collectAsState()
+    val gmapsLastTitle by GoogleMapsRelayStore.lastTitle.collectAsState()
+    val gmapsLastBody by GoogleMapsRelayStore.lastBody.collectAsState()
+    val gmapsLastTime by GoogleMapsRelayStore.lastTime.collectAsState()
+    val gmapsCount by GoogleMapsRelayStore.forwardedCount.collectAsState()
+    var hasNotifAccess by remember { mutableStateOf(GoogleMapsRelayStore.isPermissionGranted(context)) }
+
+    LaunchedEffect(Unit) {
+        GoogleMapsRelayStore.load(context)
+        hasNotifAccess = GoogleMapsRelayStore.isPermissionGranted(context)
+    }
+
+    DisposableEffect(context) {
+        val lifecycle = (context as? LifecycleOwner)?.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotifAccess = GoogleMapsRelayStore.isPermissionGranted(context)
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
 
     var selectedMode by remember { mutableStateOf(TransportMode.MOTORCYCLE) }
     var availableRoutes by remember { mutableStateOf<List<ComputedRoute>>(emptyList()) }
@@ -531,6 +559,56 @@ fun WristNavApp(
                                         }
                                     }
                                 }
+
+                                // Quick status pill for Google Maps -> Watch Notification Relay
+                                AnimatedVisibility(visible = !navState.isNavigating && searchResults.isEmpty() && !searching) {
+                                    val relayReady = hasNotifAccess && gmapsEnabled
+                                    val dotColor = when {
+                                        gmapsActive -> WristColors.Emerald
+                                        relayReady -> WristColors.NavBlue
+                                        !gmapsEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        else -> WristColors.Amber
+                                    }
+                                    val statusLabel = when {
+                                        gmapsActive -> "Google Maps → Jam aktif"
+                                        relayReady -> "Teruskan notif Google Maps siap"
+                                        !gmapsEnabled -> "Relay Google Maps nonaktif"
+                                        else -> "Aktifkan relay notif Google Maps"
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                                        shape = RoundedCornerShape(999.dp),
+                                        shadowElevation = 4.dp,
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .clickable { currentTab = AppTab.CONNECTION }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(dotColor)
+                                            )
+                                            Text(
+                                                statusLabel,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.ChevronRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -860,6 +938,156 @@ fun WristNavApp(
                             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Kirim Tes Notifikasi ke Jam", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        // GOOGLE MAPS NOTIFICATION RELAY CARD (GRATIS, TANPA API KEY)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(24.dp),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    width = 1.dp,
+                                    color = if (hasNotifAccess && gmapsEnabled) WristColors.Emerald.copy(alpha = 0.45f)
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                    shape = RoundedCornerShape(24.dp)
+                                )
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(
+                                                when {
+                                                    hasNotifAccess && gmapsEnabled -> WristColors.Emerald.copy(alpha = 0.14f)
+                                                    !hasNotifAccess -> WristColors.Amber.copy(alpha = 0.16f)
+                                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                                }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ForwardToInbox,
+                                            contentDescription = null,
+                                            tint = when {
+                                                hasNotifAccess && gmapsEnabled -> WristColors.Emerald
+                                                !hasNotifAccess -> WristColors.Amber
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Teruskan Notif Google Maps",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            when {
+                                                !hasNotifAccess -> "Perlu izin Akses Notifikasi"
+                                                !gmapsEnabled -> "Nonaktif"
+                                                gmapsActive -> "Aktif meneruskan rute Google Maps"
+                                                else -> "Siap • Buka Google Maps & mulai rute"
+                                            },
+                                            fontSize = 12.sp,
+                                            color = when {
+                                                !hasNotifAccess -> WristColors.Amber
+                                                hasNotifAccess && gmapsEnabled -> WristColors.Emerald
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
+                                    Switch(
+                                        checked = gmapsEnabled,
+                                        onCheckedChange = { checked ->
+                                            GoogleMapsRelayStore.setEnabled(context, checked)
+                                            if (checked && !hasNotifAccess) {
+                                                GoogleMapsRelayStore.openPermissionSettings(context)
+                                            }
+                                        }
+                                    )
+                                }
+
+                                Text(
+                                    "Navigasi langsung di aplikasi Google Maps tanpa API key—setiap arah belok & jarak otomatis diteruskan ke Redmi Watch 5 Active melalui Mi Fitness.",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                if (!hasNotifAccess) {
+                                    Button(
+                                        onClick = { GoogleMapsRelayStore.openPermissionSettings(context) },
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = WristColors.Amber),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Izinkan Akses Notifikasi", fontWeight = FontWeight.Bold)
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = {
+                                            GoogleMapsRelayStore.sendTestForward(context)
+                                            toastMessage = "Tes notif Google Maps dikirim ke jam!"
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(46.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(17.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Tes Teruskan Notif Google Maps", fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+
+                                if (gmapsLastTitle.isNotBlank()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                "Terakhir diteruskan · $gmapsLastTime ($gmapsCount×)",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                gmapsLastTitle,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (gmapsLastBody.isNotBlank()) {
+                                                Text(
+                                                    gmapsLastBody,
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         SettingRowCard(

@@ -74,6 +74,10 @@ class WatchBridgeManager(private val context: Context) {
         return true
     }
 
+    fun pushExternalNavAlert(title: String, body: String, forceAlert: Boolean = true) {
+        dispatchRaw(title, body, forceAlert = forceAlert)
+    }
+
     private fun dispatchRaw(title: String, body: String, forceAlert: Boolean) {
         val notification = NotificationCompat.Builder(context, CHANNEL_WATCH_NAV)
             .setSmallIcon(R.drawable.ic_stat_wristnav)
