@@ -22,6 +22,7 @@ interface GoogleMapCanvasProps {
   onSelectRoute: (index: number) => void;
   navState: LiveNavigationState;
   onMapClickPick?: (point: LatLng) => void;
+  onMapLongPress?: (point: LatLng) => void;
   onOriginDragEnd?: (point: LatLng) => void;
   originAccuracyMeters?: number | null;
   focusOriginTrigger?: number;
@@ -232,6 +233,7 @@ export const GoogleMapCanvas: React.FC<GoogleMapCanvasProps> = ({
   onSelectRoute,
   navState,
   onMapClickPick,
+  onMapLongPress,
   onOriginDragEnd,
   originAccuracyMeters = null,
   focusOriginTrigger = 0,
@@ -273,6 +275,12 @@ export const GoogleMapCanvas: React.FC<GoogleMapCanvasProps> = ({
           onClick={(ev) => {
             if (pickTarget && ev.detail.latLng && onMapClickPick) {
               onMapClickPick({ lat: ev.detail.latLng.lat, lng: ev.detail.latLng.lng });
+            }
+          }}
+          onContextmenu={(ev) => {
+            if (ev.detail.latLng && onMapLongPress) {
+              ev.domEvent?.preventDefault?.();
+              onMapLongPress({ lat: ev.detail.latLng.lat, lng: ev.detail.latLng.lng });
             }
           }}
           style={{ width: '100%', height: '100%', minHeight: '420px' }}

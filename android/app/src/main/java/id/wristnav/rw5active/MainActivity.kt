@@ -301,13 +301,23 @@ fun WristNavApp(
                             isDark = isDark,
                             recenterTrigger = recenterTrigger,
                             modifier = Modifier.fillMaxSize(),
-                            onTapMap = { tapped ->
+                            onTapMap = {
+                                focusManager.clearFocus()
+                                searchResults = emptyList()
+                            },
+                            onLongPressMap = { pressed ->
                                 if (!navState.isNavigating) {
+                                    focusManager.clearFocus()
+                                    searchResults = emptyList()
+                                    val temp = PlaceItem("Titik pilihan", "Memuat alamat…", pressed)
+                                    ActiveRouteStore.setDestination(temp)
+                                    destQuery = "Memuat alamat…"
+                                    toastMessage = "Tujuan dipilih — mencari alamat…"
                                     scope.launch {
-                                        val place = osrmClient.reverseGeocode(tapped.lat, tapped.lng)
+                                        val place = osrmClient.reverseGeocode(pressed.lat, pressed.lng)
                                         ActiveRouteStore.setDestination(place)
                                         destQuery = place.name
-                                        searchResults = emptyList()
+                                        toastMessage = "Tujuan: ${place.name}"
                                     }
                                 }
                             }
@@ -787,6 +797,12 @@ fun WristNavApp(
                                             }
                                         }
                                     }
+
+                                    Text(
+                                        "Tekan lama titik di peta untuk memilih tujuan",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
 
                                     // Route summary / alternatives
                                     if (availableRoutes.isNotEmpty()) {

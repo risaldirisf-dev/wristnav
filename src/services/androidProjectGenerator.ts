@@ -1977,6 +1977,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
+import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -2124,7 +2125,8 @@ fun OsmNavigationMap(
     isDark: Boolean = false,
     recenterTrigger: Int,
     modifier: Modifier = Modifier,
-    onTapMap: (LatLngPoint) -> Unit
+    onTapMap: (LatLngPoint) -> Unit,
+    onLongPressMap: (LatLngPoint) -> Unit = {}
 ) {
     val context = LocalContext.current
     val mapView = remember {
@@ -2209,7 +2211,11 @@ fun OsmNavigationMap(
                     return true
                 }
 
-                override fun longPressHelper(p: GeoPoint): Boolean = false
+                override fun longPressHelper(p: GeoPoint): Boolean {
+                    map.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    onLongPressMap(LatLngPoint(p.latitude, p.longitude))
+                    return true
+                }
             }))
 
             // Garis rute ala Google Maps: glow lembut + casing biru tua + inti biru cerah
@@ -2921,13 +2927,23 @@ fun WristNavApp(
                             isDark = isDark,
                             recenterTrigger = recenterTrigger,
                             modifier = Modifier.fillMaxSize(),
-                            onTapMap = { tapped ->
+                            onTapMap = {
+                                focusManager.clearFocus()
+                                searchResults = emptyList()
+                            },
+                            onLongPressMap = { pressed ->
                                 if (!navState.isNavigating) {
+                                    focusManager.clearFocus()
+                                    searchResults = emptyList()
+                                    val temp = PlaceItem("Titik pilihan", "Memuat alamat…", pressed)
+                                    ActiveRouteStore.setDestination(temp)
+                                    destQuery = "Memuat alamat…"
+                                    toastMessage = "Tujuan dipilih — mencari alamat…"
                                     scope.launch {
-                                        val place = osrmClient.reverseGeocode(tapped.lat, tapped.lng)
+                                        val place = osrmClient.reverseGeocode(pressed.lat, pressed.lng)
                                         ActiveRouteStore.setDestination(place)
                                         destQuery = place.name
-                                        searchResults = emptyList()
+                                        toastMessage = "Tujuan: \${place.name}"
                                     }
                                 }
                             }
@@ -3407,6 +3423,12 @@ fun WristNavApp(
                                             }
                                         }
                                     }
+
+                                    Text(
+                                        "Tekan lama titik di peta untuk memilih tujuan",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
 
                                     // Route summary / alternatives
                                     if (availableRoutes.isNotEmpty()) {

@@ -15,6 +15,7 @@ interface LiveMapViewProps {
   onSelectRoute: (index: number) => void;
   navState: LiveNavigationState;
   onMapClickPick?: (point: LatLng) => void;
+  onMapLongPress?: (point: LatLng) => void;
   onOriginDragEnd?: (point: LatLng) => void;
   originAccuracyMeters?: number | null;
   focusOriginTrigger?: number;
@@ -33,6 +34,7 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
   onSelectRoute,
   navState,
   onMapClickPick,
+  onMapLongPress,
   onOriginDragEnd,
   originAccuracyMeters = null,
   focusOriginTrigger = 0,
@@ -158,7 +160,7 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
     }
   }, [baseLayer, useGoogle]);
 
-  // Click-to-pick origin/destination
+  // Click-to-pick origin/destination & long-press/right-click to set destination
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -168,13 +170,20 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
         onMapClickPick({ lat: e.latlng.lat, lng: e.latlng.lng });
       }
     };
+    const longPressHandler = (e: L.LeafletMouseEvent) => {
+      if (!onMapLongPress) return;
+      e.originalEvent?.preventDefault?.();
+      onMapLongPress({ lat: e.latlng.lat, lng: e.latlng.lng });
+    };
     map.on('click', handler);
+    map.on('contextmenu', longPressHandler);
     map.getContainer().style.cursor = pickTarget ? 'crosshair' : '';
 
     return () => {
       map.off('click', handler);
+      map.off('contextmenu', longPressHandler);
     };
-  }, [pickTarget, onMapClickPick, useGoogle]);
+  }, [pickTarget, onMapClickPick, onMapLongPress, useGoogle]);
 
   // Focus tightly on origin when user requests precise GPS lock or selects address
   useEffect(() => {
@@ -387,6 +396,7 @@ export const LiveMapView: React.FC<LiveMapViewProps> = ({
           onSelectRoute={onSelectRoute}
           navState={navState}
           onMapClickPick={onMapClickPick}
+          onMapLongPress={onMapLongPress}
           onOriginDragEnd={onOriginDragEnd}
           originAccuracyMeters={originAccuracyMeters}
           focusOriginTrigger={focusOriginTrigger}

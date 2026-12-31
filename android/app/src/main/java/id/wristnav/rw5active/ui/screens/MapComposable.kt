@@ -8,6 +8,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
+import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -155,7 +156,8 @@ fun OsmNavigationMap(
     isDark: Boolean = false,
     recenterTrigger: Int,
     modifier: Modifier = Modifier,
-    onTapMap: (LatLngPoint) -> Unit
+    onTapMap: (LatLngPoint) -> Unit,
+    onLongPressMap: (LatLngPoint) -> Unit = {}
 ) {
     val context = LocalContext.current
     val mapView = remember {
@@ -240,7 +242,11 @@ fun OsmNavigationMap(
                     return true
                 }
 
-                override fun longPressHelper(p: GeoPoint): Boolean = false
+                override fun longPressHelper(p: GeoPoint): Boolean {
+                    map.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    onLongPressMap(LatLngPoint(p.latitude, p.longitude))
+                    return true
+                }
             }))
 
             // Garis rute ala Google Maps: glow lembut + casing biru tua + inti biru cerah

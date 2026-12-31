@@ -728,6 +728,24 @@ export default function App() {
     setPickTarget(null);
   };
 
+  const handleMapLongPressDestination = (point: LatLng) => {
+    if (navState.status === 'navigating' || navState.status === 'rerouting') return;
+    const temp: PlaceSuggestion = {
+      id: `lp-d-${Date.now()}`,
+      name: 'Mencari alamat tujuan…',
+      displayName: 'Dipilih lewat tekan lama di peta',
+      lat: point.lat,
+      lng: point.lng,
+    };
+    setDestination(temp);
+    setDestQuery(temp.name);
+    setPickTarget(null);
+    void reverseGeocodeIndonesia(point.lat, point.lng).then((resolved) => {
+      setDestination(resolved);
+      setDestQuery(resolved.name);
+    });
+  };
+
   const handleApplyPreset = (presetId: string) => {
     const p = INDONESIA_PRESETS.find((x) => x.id === presetId);
     if (!p) return;
@@ -1153,6 +1171,7 @@ export default function App() {
                     onSelectRoute={setSelectedRouteIndex}
                     navState={navState}
                     onMapClickPick={handleMapClickPick}
+                    onMapLongPress={handleMapLongPressDestination}
                     onOriginDragEnd={(pt) => void handleOriginManualRefine(pt)}
                     originAccuracyMeters={originAccuracyMeters}
                     focusOriginTrigger={focusOriginTrigger}
