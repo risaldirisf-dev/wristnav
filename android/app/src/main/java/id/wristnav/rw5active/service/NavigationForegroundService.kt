@@ -306,13 +306,19 @@ class NavigationForegroundService : Service() {
         }
     }
 
-    private fun buildNotification(s: NavigationSnapshot): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun buildNotification(s: NavigationSnapshot): Notification {
+        val logo = WatchBridgeManager.loadAppLogoBitmap(this)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_wristnav)
+            .setColor(0xFF2563EB.toInt())
             .setContentTitle("Wrist Navigation aktif")
             .setContentText("${s.maneuver.label} • ${GeoMath.formatDistance(s.nextTurnDistanceMeters.toDouble())} • ${s.speedKmh} km/j")
             .setOngoing(true)
-            .build()
+        if (logo != null) {
+            builder.setLargeIcon(logo)
+        }
+        return builder.build()
+    }
 
     private fun updateForegroundNotification(s: NavigationSnapshot) {
         getSystemService(NotificationManager::class.java)

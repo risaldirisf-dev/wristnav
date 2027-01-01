@@ -13,8 +13,12 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import id.wristnav.rw5active.R
 import id.wristnav.rw5active.model.GeoMath
 import id.wristnav.rw5active.model.NavigationSnapshot
@@ -32,6 +36,25 @@ class WatchBridgeManager(private val context: Context) {
         private var alertSeq: Int = 0
         @Volatile
         private var lastNotificationId: Int = -1
+        @Volatile
+        private var cachedLogoBitmap: Bitmap? = null
+
+        fun loadAppLogoBitmap(context: Context): Bitmap? {
+            cachedLogoBitmap?.let { if (!it.isRecycled) return it }
+            return try {
+                val drawable = ContextCompat.getDrawable(context.applicationContext, R.mipmap.ic_launcher)
+                    ?: return null
+                val size = 192
+                val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                drawable.setBounds(0, 0, size, size)
+                drawable.draw(canvas)
+                cachedLogoBitmap = bitmap
+                bitmap
+            } catch (_: Throwable) {
+                null
+            }
+        }
     }
 
     private val notificationManager =
@@ -100,12 +123,20 @@ class WatchBridgeManager(private val context: Context) {
             if (lastNotificationId != -1) lastNotificationId else WATCH_ALERT_NOTIFICATION_ID.also { lastNotificationId = it }
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_WATCH_NAV)
+        val logo = loadAppLogoBitmap(context)
+        val builder = NotificationCompat.Builder(context, CHANNEL_WATCH_NAV)
             .setSmallIcon(R.drawable.ic_stat_wristnav)
+            .setColor(Color.parseColor("#2563EB"))
             .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+        if (logo != null) {
+            builder.setLargeIcon(logo)
+        }
+        if (body.isNotBlank()) {
+            builder.setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        }
+        val notification = builder
             // Mi Fitness pada Redmi Watch 5 Active sering menyaring CATEGORY_NAVIGATION.
             // CATEGORY_MESSAGE membuat notifikasi diteruskan sebagai pesan penting ke jam.
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
