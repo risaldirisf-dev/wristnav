@@ -19,17 +19,17 @@ enum class TransportMode(val label: String, val osrmProfile: String) {
 }
 
 enum class ManeuverType(val glyph: String, val label: String) {
-    DEPART("⬆️", "Mulai"),
-    STRAIGHT("⬆️", "Lurus"),
-    SLIGHT_LEFT("↖️", "Agak kiri"),
+    DEPART("", "Mulai"),
+    STRAIGHT("", "Lurus"),
+    SLIGHT_LEFT("⬅️", "Agak kiri"),
     LEFT("⬅️", "Belok kiri"),
     SHARP_LEFT("⬅️", "Belok tajam kiri"),
-    SLIGHT_RIGHT("↗️", "Agak kanan"),
+    SLIGHT_RIGHT("➡️", "Agak kanan"),
     RIGHT("➡️", "Belok kanan"),
     SHARP_RIGHT("➡️", "Belok tajam kanan"),
-    UTURN("↩️", "Putar balik"),
-    ROUNDABOUT("🔄", "Bundaran"),
-    ARRIVE("🏁", "Tiba di tujuan")
+    UTURN("", "Putar balik"),
+    ROUNDABOUT("", "Bundaran"),
+    ARRIVE("", "Tiba di tujuan")
 }
 
 data class LatLngPoint(val lat: Double, val lng: Double)

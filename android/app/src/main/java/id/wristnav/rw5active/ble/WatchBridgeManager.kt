@@ -94,7 +94,8 @@ class WatchBridgeManager(private val context: Context) {
 
     fun pushTurnInstruction(snapshot: NavigationSnapshot, forcePulse: Boolean = false): Boolean {
         val distLabel = GeoMath.formatDistance(snapshot.nextTurnDistanceMeters.toDouble())
-        val title = "${snapshot.maneuver.glyph} $distLabel • ${snapshot.maneuver.label}"
+        val prefix = if (snapshot.maneuver.glyph.isNotBlank()) "${snapshot.maneuver.glyph} " else ""
+        val title = "$prefix$distLabel • ${snapshot.maneuver.label}"
         val body = "${snapshot.nextStreet} | ${snapshot.speedKmh} km/j | ETA ${snapshot.etaClock}"
         val signature = "$title|${snapshot.nextStreet}|${snapshot.etaClock}"
 

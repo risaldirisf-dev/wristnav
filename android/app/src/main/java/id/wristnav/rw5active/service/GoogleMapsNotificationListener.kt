@@ -408,6 +408,34 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
                 ?.mapNotNull { it?.toString()?.trim() }
                 ?.filter { it.isNotBlank() }
                 ?.forEach { collected.add(it) }
+
+            // Scan extra teks lain hanya jika memuat informasi jarak (agar metadata internal tidak bocor ke jam)
+            val ignoredExtraKeys = setOf(
+                "android.template", "android.appInfo", "android.icon",
+                "android.reduced.images", "android.showWhen", "android.showChronometer",
+                "android.colorized", "android.originatingUserId", "android.substName"
+            )
+            try {
+                for (key in extras.keySet()) {
+                    if (key in ignoredExtraKeys) continue
+                    val value = extras.get(key)
+                    when (value) {
+                        is CharSequence -> {
+                            val t = normalizeSpaces(value.toString())
+                            if (t.isNotBlank() && t.length <= 160 && DISTANCE_REGEX.containsMatchIn(t)) {
+                                collected.add(t)
+                            }
+                        }
+                        is Array<*> -> value.forEach { item ->
+                            val t = normalizeSpaces((item as? CharSequence)?.toString().orEmpty())
+                            if (t.isNotBlank() && t.length <= 160 && DISTANCE_REGEX.containsMatchIn(t)) {
+                                collected.add(t)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
         }
 
         // Ambil tickerText jika tersedia
@@ -459,33 +487,55 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         }
 
         return collected
-            .map { it.replace("\\s+".toRegex(), " ").trim() }
+            .map { normalizeSpaces(it) }
             .filter { it.isNotBlank() }
             .distinct()
             .toMutableList()
     }
 
+    private fun normalizeSpaces(input: String): String {
+        return input
+            .replace('\u00A0', ' ')
+            .replace('\u2009', ' ')
+            .replace('\u202F', ' ')
+            .replace("\\s+".toRegex(), " ")
+            .trim()
+    }
+
     private fun extractTextsFromRemoteViews(remoteViews: RemoteViews): List<String> {
         val result = mutableListOf<String>()
-        // Strategi 1: inflate aman untuk membaca semua TextView yang terlihat
+        // Strategi 1: inflate aman untuk membaca semua TextView & contentDescription jarak
         try {
             val root = remoteViews.apply(this, FrameLayout(this))
             collectTextViews(root, result)
         } catch (_: Throwable) {
         }
 
-        // Strategi 2: baca ReflectionAction("setText") langsung + nested RemoteViews (jika jarak/arahan belum ketemu)
-        if (result.isEmpty() || result.none { DISTANCE_REGEX.containsMatchIn(it) }) {
+        // Strategi 2: baca ReflectionAction("setText" / "setContentDescription") langsung + nested RemoteViews
+        if (result.isEmpty() || result.none { DISTANCE_REGEX.containsMatchIn(normalizeSpaces(it)) }) {
             collectRemoteViewsActions(remoteViews, result, depth = 0)
         }
         return result.distinct()
     }
 
+    private fun findFieldInHierarchy(clazz: Class<*>?, fieldName: String): java.lang.reflect.Field? {
+        var current = clazz
+        while (current != null && current != Any::class.java) {
+            try {
+                val f = current.getDeclaredField(fieldName)
+                f.isAccessible = true
+                return f
+            } catch (_: NoSuchFieldException) {
+                current = current.superclass
+            }
+        }
+        return null
+    }
+
     private fun collectRemoteViewsActions(remoteViews: RemoteViews, out: MutableList<String>, depth: Int) {
         if (depth > 2) return
         try {
-            val actionsField = RemoteViews::class.java.getDeclaredField("mActions")
-            actionsField.isAccessible = true
+            val actionsField = findFieldInHierarchy(RemoteViews::class.java, "mActions") ?: return
             val actions = actionsField.get(remoteViews) as? Iterable<*> ?: return
             for (action in actions) {
                 if (action == null) continue
@@ -501,14 +551,15 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
                             continue
                         }
                     }
-                    val methodField = action.javaClass.getDeclaredField("methodName")
-                    methodField.isAccessible = true
+                    val methodField = findFieldInHierarchy(action.javaClass, "methodName") ?: continue
                     val methodName = methodField.get(action) as? String ?: continue
-                    if (methodName != "setText") continue
-                    val valueField = action.javaClass.getDeclaredField("value")
-                    valueField.isAccessible = true
+                    if (methodName != "setText" && methodName != "setContentDescription") continue
+                    val valueField = findFieldInHierarchy(action.javaClass, "value") ?: continue
                     val text = (valueField.get(action) as? CharSequence)?.toString()?.trim().orEmpty()
-                    if (text.isNotBlank()) out.add(text)
+                    if (text.isBlank()) continue
+                    if (methodName == "setText" || DISTANCE_REGEX.containsMatchIn(normalizeSpaces(text))) {
+                        out.add(text)
+                    }
                 } catch (_: Throwable) {
                 }
             }
@@ -521,7 +572,12 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         if (view is TextView) {
             val txt = view.text?.toString()?.trim().orEmpty()
             if (txt.isNotBlank()) out.add(txt)
-        } else if (view is ViewGroup) {
+        }
+        val desc = view.contentDescription?.toString()?.trim().orEmpty()
+        if (desc.isNotBlank() && DISTANCE_REGEX.containsMatchIn(normalizeSpaces(desc))) {
+            out.add(desc)
+        }
+        if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
                 collectTextViews(view.getChildAt(i), out)
             }
@@ -592,10 +648,11 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
             .firstOrNull { !isDistanceOnly(it) }
             .orEmpty()
 
+        val arrowPrefix = if (arrowGlyph.isNotBlank()) "$arrowGlyph " else ""
         val watchTitle = when {
-            distText != null -> "$arrowGlyph $distText • $maneuverLabel"
-            primaryInstruction.isNotBlank() -> "$arrowGlyph ${primaryInstruction.take(44)}"
-            else -> "$arrowGlyph $maneuverLabel"
+            distText != null -> "$arrowPrefix$distText • $maneuverLabel"
+            primaryInstruction.isNotBlank() -> "$arrowPrefix${primaryInstruction.take(44)}"
+            else -> "$arrowPrefix$maneuverLabel"
         }
 
         val bodyParts = mutableListOf<String>()
@@ -659,6 +716,7 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
     private fun stripRedundantPrefix(text: String): String {
         return text
             .replace(MANEUVER_PREFIX_REGEX, "")
+            .replace(Regex("""^(?:dalam\s+)?\d+(?:[.,]\d+)?\s*(?:km|m|ft|mi)\b[,\s•·-]*""", RegexOption.IGNORE_CASE), "")
             .replace("\\s+".toRegex(), " ")
             .trim()
             .trimStart(',', '-', '·', '•')
@@ -698,25 +756,25 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
     private fun detectManeuver(lower: String): Triple<String, String, String> = when {
         lower.contains("putar balik") || lower.contains("u-turn") || lower.contains("uturn") ->
-            Triple("↩️", "Putar balik", "uturn")
+            Triple("", "Putar balik", "uturn")
         lower.contains("bundaran") || lower.contains("roundabout") ->
-            Triple("🔄", "Bundaran", "roundabout")
+            Triple("", "Bundaran", "roundabout")
         lower.contains("tajam kiri") || lower.contains("sharp left") ->
             Triple("⬅️", "Belok tajam kiri", "sharp_left")
         lower.contains("agak kiri") || lower.contains("slight left") || lower.contains("keep left") || lower.contains("tetap di kiri") ->
-            Triple("↖️", "Agak kiri", "slight_left")
+            Triple("⬅️", "Agak kiri", "slight_left")
         lower.contains("belok kiri") || lower.contains("turn left") || lower.contains(" ke kiri") || lower.contains("on the left") ->
             Triple("⬅️", "Belok kiri", "left")
         lower.contains("tajam kanan") || lower.contains("sharp right") ->
             Triple("➡️", "Belok tajam kanan", "sharp_right")
         lower.contains("agak kanan") || lower.contains("slight right") || lower.contains("keep right") || lower.contains("tetap di kanan") ->
-            Triple("↗️", "Agak kanan", "slight_right")
+            Triple("➡️", "Agak kanan", "slight_right")
         lower.contains("belok kanan") || lower.contains("turn right") || lower.contains(" ke kanan") || lower.contains("on the right") ->
             Triple("➡️", "Belok kanan", "right")
         lower.contains("keluar") || lower.contains("exit") ->
-            Triple("↗️", "Ambil jalur keluar", "exit")
+            Triple("➡️", "Ambil jalur keluar", "exit")
         else ->
-            Triple("⬆️", "Lurus", "straight")
+            Triple("", "Lurus", "straight")
     }
 
     private fun computeDistanceBucket(meters: Int?): Int {
