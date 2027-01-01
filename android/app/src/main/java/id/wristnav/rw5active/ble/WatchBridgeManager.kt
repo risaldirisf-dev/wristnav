@@ -23,7 +23,7 @@ import java.util.UUID
 class WatchBridgeManager(private val context: Context) {
 
     companion object {
-        const val CHANNEL_WATCH_NAV = "wrist_nav_watch_alert_v2"
+        const val CHANNEL_WATCH_NAV = "wrist_nav_watch_alert_v3"
         const val WATCH_ALERT_NOTIFICATION_ID = 5051
         val BATTERY_SERVICE_UUID: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
         val BATTERY_LEVEL_CHAR_UUID: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
@@ -106,7 +106,10 @@ class WatchBridgeManager(private val context: Context) {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            // Mi Fitness pada Redmi Watch 5 Active sering menyaring CATEGORY_NAVIGATION.
+            // CATEGORY_MESSAGE membuat notifikasi diteruskan sebagai pesan penting ke jam.
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setDefaults(NotificationCompat.DEFAULT_VIBRATE or NotificationCompat.DEFAULT_LIGHTS)
             .setWhen(now)
             .setShowWhen(true)
             .setAutoCancel(true)

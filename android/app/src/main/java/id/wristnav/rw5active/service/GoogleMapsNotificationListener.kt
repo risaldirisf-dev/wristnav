@@ -7,6 +7,12 @@ import android.content.Intent
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.RemoteViews
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import id.wristnav.rw5active.ble.WatchBridgeManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +54,18 @@ object GoogleMapsRelayStore {
     private val _forwardedCount = MutableStateFlow(0)
     val forwardedCount: StateFlow<Int> = _forwardedCount
 
+    private val _rawSeenCount = MutableStateFlow(0)
+    val rawSeenCount: StateFlow<Int> = _rawSeenCount
+
+    private val _lastRawPreview = MutableStateFlow("")
+    val lastRawPreview: StateFlow<String> = _lastRawPreview
+
+    private val _lastDiagnostic = MutableStateFlow("Menunggu notifikasi Google Maps…")
+    val lastDiagnostic: StateFlow<String> = _lastDiagnostic
+
+    @Volatile
+    var onManualScanRequested: (() -> String)? = null
+
     private var loaded = false
 
     fun load(context: Context) {
@@ -66,16 +84,33 @@ object GoogleMapsRelayStore {
             .apply()
         if (!value) {
             _activeForwarding.value = false
+            _lastDiagnostic.value = "Relay dimatikan oleh pengguna"
         }
     }
 
     fun setListenerConnected(connected: Boolean) {
         _listenerConnected.value = connected
-        if (!connected) _activeForwarding.value = false
+        if (!connected) {
+            _activeForwarding.value = false
+            _lastDiagnostic.value = "Layanan belum terhubung — matikan & nyalakan ulang Akses Notifikasi"
+        } else {
+            _lastDiagnostic.value = "Layanan terhubung • siap membaca Google Maps"
+        }
     }
 
     fun setActiveForwarding(active: Boolean) {
         _activeForwarding.value = active
+    }
+
+    fun recordRawSeen(preview: String, note: String) {
+        val stamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        _rawSeenCount.value += 1
+        _lastRawPreview.value = "[$stamp] $preview"
+        _lastDiagnostic.value = note
+    }
+
+    fun setDiagnostic(note: String) {
+        _lastDiagnostic.value = note
     }
 
     fun recordForwarded(title: String, body: String) {
@@ -110,6 +145,18 @@ object GoogleMapsRelayStore {
         }
     }
 
+    fun openAppNotificationSettings(context: Context) {
+        try {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            openPermissionSettings(context)
+        }
+    }
+
     fun ensureRebind(context: Context) {
         if (!isPermissionGranted(context)) return
         try {
@@ -119,12 +166,28 @@ object GoogleMapsRelayStore {
         }
     }
 
+    fun triggerManualScan(context: Context): String {
+        if (!isPermissionGranted(context)) {
+            return "Izin Akses Notifikasi belum aktif."
+        }
+        ensureRebind(context)
+        val callback = onManualScanRequested
+        return if (callback != null) {
+            callback.invoke()
+        } else {
+            val msg = "Layanan belum terhubung. Coba matikan lalu nyalakan ulang Akses Notifikasi."
+            _lastDiagnostic.value = msg
+            msg
+        }
+    }
+
     fun sendTestForward(context: Context) {
         val title = "⬅️ 200 m • Belok kiri"
         val body = "Jl. Jend. Sudirman | 12 mnt · 4,2 km (Tes Google Maps)"
         WatchBridgeManager(context.applicationContext)
             .pushExternalNavAlert(title, body, forceAlert = true)
         recordForwarded(title, body)
+        setDiagnostic("Tes terkirim ke sistem notifikasi HP")
     }
 }
 
@@ -146,7 +209,7 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
         private val NAV_KEYWORDS = listOf(
             "belok", "turn", "lurus", "straight", "continue", "head", "terus",
-            "ke arah", "barat", "timur", "utara", "selatan", "ikuti", "ambil", "masuk", "tetap",
+            "ke arah", "barat", "timur", "utara", "selatan", "ikuti", "ambil", "masuk", "tetap", "kemudian",
             "bundaran", "roundabout", "putar balik", "u-turn", "uturn",
             "agak kiri", "slight left", "keep left", "tetap di kiri",
             "agak kanan", "slight right", "keep right", "tetap di kanan",
@@ -165,19 +228,20 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         super.onCreate()
         GoogleMapsRelayStore.load(this)
         watchBridge = WatchBridgeManager(this)
+        GoogleMapsRelayStore.onManualScanRequested = { scanActiveNotificationsNow() }
+    }
+
+    override fun onDestroy() {
+        GoogleMapsRelayStore.onManualScanRequested = null
+        super.onDestroy()
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         GoogleMapsRelayStore.load(this)
         GoogleMapsRelayStore.setListenerConnected(true)
-        // Langsung cek apakah ada notifikasi navigasi Google Maps yang sudah aktif saat service terhubung
-        try {
-            activeNotifications
-                ?.filter { it.packageName == GOOGLE_MAPS_PACKAGE }
-                ?.forEach { onNotificationPosted(it) }
-        } catch (_: Exception) {
-        }
+        GoogleMapsRelayStore.onManualScanRequested = { scanActiveNotificationsNow() }
+        scanActiveNotificationsNow()
     }
 
     override fun onListenerDisconnected() {
@@ -185,16 +249,56 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         super.onListenerDisconnected()
     }
 
+    private fun scanActiveNotificationsNow(): String {
+        return try {
+            val mapsNotifs = activeNotifications
+                ?.filter { it.packageName == GOOGLE_MAPS_PACKAGE }
+                .orEmpty()
+            if (mapsNotifs.isEmpty()) {
+                val msg = "Tidak ada notifikasi aktif dari Google Maps saat ini. Mulai rute dulu di Google Maps."
+                GoogleMapsRelayStore.setDiagnostic(msg)
+                msg
+            } else {
+                var forwarded = 0
+                mapsNotifs.forEach { sbn ->
+                    if (handleGoogleMapsSbn(sbn, force = true)) forwarded++
+                }
+                if (forwarded > 0) {
+                    "Berhasil membaca & meneruskan $forwarded notifikasi Google Maps!"
+                } else {
+                    "Ditemukan ${mapsNotifs.size} notif Google Maps — cek catatan diagnostik di kartu."
+                }
+            }
+        } catch (e: Exception) {
+            val msg = "Gagal memindai notif: ${e.message ?: "error"}"
+            GoogleMapsRelayStore.setDiagnostic(msg)
+            msg
+        }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null || sbn.packageName != GOOGLE_MAPS_PACKAGE) return
+        handleGoogleMapsSbn(sbn, force = false)
+    }
+
+    private fun handleGoogleMapsSbn(sbn: StatusBarNotification, force: Boolean): Boolean {
         GoogleMapsRelayStore.load(this)
-        if (!GoogleMapsRelayStore.enabled.value) return
+        if (!GoogleMapsRelayStore.enabled.value) {
+            GoogleMapsRelayStore.setDiagnostic("Dilewati: relay sedang nonaktif")
+            return false
+        }
 
         // Jika navigasi bawaan aplikasi sedang berjalan, hindari bentrok instruksi di jam
-        if (NavigationForegroundService.snapshot.value.isNavigating) return
+        if (NavigationForegroundService.snapshot.value.isNavigating) {
+            GoogleMapsRelayStore.recordRawSeen("Navigasi bawaan aktif", "Dilewati: hentikan navigasi bawaan agar tidak bentrok")
+            return false
+        }
 
-        val notification = sbn.notification ?: return
-        val parsed = parseGoogleMapsNotification(notification) ?: return
+        val notification = sbn.notification ?: return false
+        val parsed = parseGoogleMapsNotification(notification)
+        if (parsed == null) {
+            return false
+        }
 
         val now = System.currentTimeMillis()
         val distBucket = computeDistanceBucket(parsed.distanceMeters)
@@ -203,18 +307,20 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         val sameSignature = parsed.signature == lastSignature
         val elapsed = now - lastForwardTimeMs
 
-        if (sameSignature) return
-        if (!maneuverChanged && !enteredCriticalBucket && elapsed < 3500L) return
+        if (!force && sameSignature) return false
+        if (!force && !maneuverChanged && !enteredCriticalBucket && elapsed < 3000L) return false
 
-        val shouldAlert = maneuverChanged || enteredCriticalBucket || lastForwardTimeMs == 0L || elapsed >= 12000L
+        val shouldAlert = force || maneuverChanged || enteredCriticalBucket || lastForwardTimeMs == 0L || elapsed >= 10000L
         watchBridge.pushExternalNavAlert(parsed.title, parsed.body, forceAlert = shouldAlert)
         GoogleMapsRelayStore.setActiveForwarding(true)
         GoogleMapsRelayStore.recordForwarded(parsed.title, parsed.body)
+        GoogleMapsRelayStore.setDiagnostic("Berhasil diteruskan ke notifikasi HP (CHANNEL_MESSAGE)")
 
         lastSignature = parsed.signature
         lastManeuverKey = parsed.maneuverKey
         lastDistanceBucket = distBucket
         lastForwardTimeMs = now
+        return true
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -224,50 +330,153 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         lastDistanceBucket = -1
         lastForwardTimeMs = 0L
         GoogleMapsRelayStore.setActiveForwarding(false)
+        GoogleMapsRelayStore.setDiagnostic("Notifikasi Google Maps ditutup")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractAllTextsFromNotification(notification: Notification): MutableList<String> {
+        val collected = mutableListOf<String>()
+        val extras = notification.extras
+        if (extras != null) {
+            listOf(
+                Notification.EXTRA_TITLE_BIG,
+                Notification.EXTRA_TITLE,
+                Notification.EXTRA_BIG_TEXT,
+                Notification.EXTRA_TEXT,
+                Notification.EXTRA_SUB_TEXT,
+                Notification.EXTRA_INFO_TEXT,
+                Notification.EXTRA_SUMMARY_TEXT
+            ).forEach { key ->
+                val v = extras.getCharSequence(key)?.toString()?.trim().orEmpty()
+                if (v.isNotBlank()) collected.add(v)
+            }
+            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                ?.mapNotNull { it?.toString()?.trim() }
+                ?.filter { it.isNotBlank() }
+                ?.forEach { collected.add(it) }
+        }
+
+        // Ambil tickerText jika tersedia
+        val ticker = notification.tickerText?.toString()?.trim().orEmpty()
+        if (ticker.isNotBlank()) collected.add(ticker)
+
+        // Ambil teks dari WearableExtender pages (banyak dipakai Google Maps)
+        try {
+            val wearable = NotificationCompat.WearableExtender(notification)
+            wearable.pages.forEach { page ->
+                val px = page.extras ?: return@forEach
+                listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT)
+                    .forEach { key ->
+                        val v = px.getCharSequence(key)?.toString()?.trim().orEmpty()
+                        if (v.isNotBlank()) collected.add(v)
+                    }
+            }
+        } catch (_: Throwable) {
+        }
+
+        // Fallback penting: Google Maps versi baru sering menyimpan arah hanya di RemoteViews!
+        val remoteCandidates = listOfNotNull(
+            notification.bigContentView,
+            notification.headsUpContentView,
+            notification.contentView
+        )
+        remoteCandidates.forEach { rv ->
+            collected.addAll(extractTextsFromRemoteViews(rv))
+        }
+
+        return collected
+            .map { it.replace("\\s+".toRegex(), " ").trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .toMutableList()
+    }
+
+    private fun extractTextsFromRemoteViews(remoteViews: RemoteViews): List<String> {
+        val result = mutableListOf<String>()
+        // Strategi 1: inflate aman untuk membaca semua TextView yang terlihat
+        try {
+            val root = remoteViews.apply(this, FrameLayout(this))
+            collectTextViews(root, result)
+            if (result.isNotEmpty()) return result
+        } catch (_: Throwable) {
+        }
+
+        // Strategi 2: baca ReflectionAction("setText") langsung tanpa inflate resource (tahan HyperOS/Android 15)
+        try {
+            val actionsField = RemoteViews::class.java.getDeclaredField("mActions")
+            actionsField.isAccessible = true
+            val actions = actionsField.get(remoteViews) as? Iterable<*> ?: return result
+            for (action in actions) {
+                if (action == null) continue
+                try {
+                    val methodField = action.javaClass.getDeclaredField("methodName")
+                    methodField.isAccessible = true
+                    val methodName = methodField.get(action) as? String ?: continue
+                    if (methodName != "setText") continue
+                    val valueField = action.javaClass.getDeclaredField("value")
+                    valueField.isAccessible = true
+                    val text = (valueField.get(action) as? CharSequence)?.toString()?.trim().orEmpty()
+                    if (text.isNotBlank()) result.add(text)
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return result
+    }
+
+    private fun collectTextViews(view: View?, out: MutableList<String>) {
+        if (view == null || view.visibility == View.GONE) return
+        if (view is TextView) {
+            val txt = view.text?.toString()?.trim().orEmpty()
+            if (txt.isNotBlank()) out.add(txt)
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                collectTextViews(view.getChildAt(i), out)
+            }
+        }
     }
 
     private fun parseGoogleMapsNotification(notification: Notification): ParsedGoogleMapsNav? {
-        val extras = notification.extras ?: return null
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val titleBig = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
-        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
-        val infoText = extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.trim().orEmpty()
-        val summaryText = extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString()?.trim().orEmpty()
-        val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
-            ?.mapNotNull { it?.toString()?.trim() }
-            ?.filter { it.isNotBlank() }
-            ?.joinToString(" · ")
-            .orEmpty()
-
-        val bestTitle = if (titleBig.length > title.length) titleBig else title
-        val primaryText = listOf(bigText, text, lines)
-            .filter { it.isNotBlank() }
-            .maxByOrNull { it.length }
-            .orEmpty()
-
-        val combined = listOf(bestTitle, primaryText, subText, infoText, summaryText)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .joinToString(" · ")
-        if (combined.isBlank()) return null
-
-        val lower = combined.lowercase(Locale.ROOT)
-        if (NON_NAV_KEYWORDS.any { lower.contains(it) }) return null
-
+        val texts = extractAllTextsFromNotification(notification)
         val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
         val isNavCategory = notification.category == Notification.CATEGORY_NAVIGATION
-        val hasDistance = DISTANCE_REGEX.containsMatchIn(combined)
-        val hasNavKeyword = NAV_KEYWORDS.any { lower.contains(it) }
+        val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
 
-        // Terima semua notifikasi navigasi ongoing Google Maps (selama bukan ulasan/unduh/linimasa)
-        if (!isNavCategory && !isOngoing && !(hasDistance && hasNavKeyword)) {
+        if (isGroupSummary && texts.isEmpty()) {
+            GoogleMapsRelayStore.recordRawSeen("Group summary kosong", "Dilewati: ringkasan grup notifikasi")
             return null
         }
 
+        val combined = texts.joinToString(" · ")
+        if (combined.isBlank()) {
+            GoogleMapsRelayStore.recordRawSeen(
+                "Teks kosong (ongoing=$isOngoing, cat=${notification.category ?: "-"})",
+                "Notif Google Maps terdeteksi, tetapi teks tidak bisa diekstrak"
+            )
+            return null
+        }
+
+        val lower = combined.lowercase(Locale.ROOT)
+        if (NON_NAV_KEYWORDS.any { lower.contains(it) }) {
+            GoogleMapsRelayStore.recordRawSeen(combined.take(90), "Dilewati: bukan notifikasi rute navigasi")
+            return null
+        }
+
+        val hasDistance = DISTANCE_REGEX.containsMatchIn(combined)
+        val hasNavKeyword = NAV_KEYWORDS.any { lower.contains(it) }
+
+        if (!isNavCategory && !isOngoing && !(hasDistance && hasNavKeyword)) {
+            GoogleMapsRelayStore.recordRawSeen(combined.take(90), "Dilewati: bukan notifikasi ongoing/navigasi")
+            return null
+        }
+
+        GoogleMapsRelayStore.recordRawSeen(combined.take(120), "Navigasi terdeteksi → memproses…")
+
+        val title = texts.firstOrNull().orEmpty()
+        val secondary = texts.drop(1)
         val (glyph, maneuverLabel, maneuverKey) = detectManeuver(lower)
-        val (distText, distMeters) = extractDistance(title, primaryText)
+        val (distText, distMeters) = extractDistance(title, combined)
 
         val watchTitle = when {
             maneuverKey == "arrive" -> "$glyph $maneuverLabel"
@@ -275,25 +484,14 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
             else -> "$glyph $maneuverLabel"
         }
 
-        val mainInstruction = listOf(primaryText, title)
-            .firstOrNull { it.isNotBlank() && it != distText }
-            ?.replace("\\s+".toRegex(), " ")
-            ?.trim()
-            .orEmpty()
-
-        val etaPart = listOf(subText, infoText)
-            .firstOrNull { it.isNotBlank() }
-            ?.replace("\\s+".toRegex(), " ")
-            ?.trim()
-            .orEmpty()
-
-        val watchBody = listOf(mainInstruction, etaPart)
-            .filter { it.isNotBlank() }
+        val watchBody = listOf(title, secondary.joinToString(" · "))
+            .filter { it.isNotBlank() && it != distText }
             .distinct()
             .joinToString("\n")
-            .ifBlank { combined }
+            .take(180)
+            .ifBlank { combined.take(180) }
 
-        val sig = "$maneuverKey|${distText.orEmpty()}|$mainInstruction|$etaPart"
+        val sig = "$maneuverKey|${distText.orEmpty()}|$watchBody"
         return ParsedGoogleMapsNav(
             title = watchTitle,
             body = watchBody,
