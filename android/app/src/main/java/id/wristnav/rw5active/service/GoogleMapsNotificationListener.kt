@@ -157,6 +157,18 @@ object GoogleMapsRelayStore {
         }
     }
 
+    fun openGoogleMapsNotificationSettings(context: Context) {
+        try {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, "com.google.android.apps.maps")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            openPermissionSettings(context)
+        }
+    }
+
     fun ensureRebind(context: Context) {
         if (!isPermissionGranted(context)) return
         try {
@@ -196,6 +208,14 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
     companion object {
         const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
 
+        fun isGoogleMapsPackage(pkg: String?): Boolean {
+            if (pkg.isNullOrBlank()) return false
+            val p = pkg.lowercase(Locale.ROOT)
+            return p == GOOGLE_MAPS_PACKAGE ||
+                p == "com.google.android.apps.mapslite" ||
+                p.startsWith("com.google.android.apps.gmm")
+        }
+
         private val DISTANCE_REGEX = Regex(
             """(\d+(?:[.,]\d+)?)\s*(km|m|ft|mi)\b""",
             RegexOption.IGNORE_CASE
@@ -208,7 +228,7 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         )
 
         private val NAV_KEYWORDS = listOf(
-            "belok", "turn", "lurus", "straight", "continue", "head", "terus",
+            "belok", "turn", "lurus", "straight", "continue", "head", "terus", "pergilah",
             "ke arah", "barat", "timur", "utara", "selatan", "ikuti", "ambil", "masuk", "tetap", "kemudian",
             "bundaran", "roundabout", "putar balik", "u-turn", "uturn",
             "agak kiri", "slight left", "keep left", "tetap di kiri",
@@ -251,11 +271,11 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
     private fun scanActiveNotificationsNow(): String {
         return try {
-            val mapsNotifs = activeNotifications
-                ?.filter { it.packageName == GOOGLE_MAPS_PACKAGE }
-                .orEmpty()
+            val allNotifs = activeNotifications.orEmpty()
+            val mapsNotifs = allNotifs.filter { isGoogleMapsPackage(it.packageName) }
             if (mapsNotifs.isEmpty()) {
-                val msg = "Tidak ada notifikasi aktif dari Google Maps saat ini. Mulai rute dulu di Google Maps."
+                val pkgs = allNotifs.map { it.packageName }.distinct().take(8).joinToString(", ")
+                val msg = "Google Maps tidak ditemukan di bilah notif (${allNotifs.size} aktif: ${pkgs.ifBlank { "kosong" }}). Cek Izin Notif Maps!"
                 GoogleMapsRelayStore.setDiagnostic(msg)
                 msg
             } else {
@@ -277,7 +297,7 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null || sbn.packageName != GOOGLE_MAPS_PACKAGE) return
+        if (sbn == null || !isGoogleMapsPackage(sbn.packageName)) return
         handleGoogleMapsSbn(sbn, force = false)
     }
 
@@ -324,7 +344,7 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        if (sbn == null || sbn.packageName != GOOGLE_MAPS_PACKAGE) return
+        if (sbn == null || !isGoogleMapsPackage(sbn.packageName)) return
         lastSignature = ""
         lastManeuverKey = ""
         lastDistanceBucket = -1

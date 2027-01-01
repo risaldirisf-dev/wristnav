@@ -1149,6 +1149,16 @@ fun WristNavApp(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
+                                        TextButton(
+                                            onClick = { GoogleMapsRelayStore.openGoogleMapsNotificationSettings(context) },
+                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                "Cek Izin Notifikasi Google Maps →",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                 }
 
