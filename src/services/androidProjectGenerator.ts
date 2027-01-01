@@ -1741,7 +1741,7 @@ object GoogleMapsRelayStore {
     }
 
     fun sendTestForward(context: Context) {
-        val title = "⬅️ 200 m • Belok kiri"
+        val title = "200 m • Belok kiri"
         val body = "Jl. Jend. Sudirman | 12 mnt · 4,2 km (Tes Google Maps)"
         WatchBridgeManager(context.applicationContext)
             .pushExternalNavAlert(title, body, forceAlert = true)
@@ -1765,6 +1765,28 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
         private val DISTANCE_REGEX = Regex(
             """(\\d+(?:[.,]\\d+)?)\\s*(km|m|ft|mi)\\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val ETA_SEGMENT_REGEX = Regex(
+            """^(?:tiba|eta|arrives?|estimasi(?:\\s+tiba)?)\\s+(?:pukul\\s+|at\\s+)?\\d{1,2}[:.]\\d{2}\\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val DURATION_SEGMENT_REGEX = Regex(
+            """^\\d+\\s*(?:mnt|min|menit|jam|hr|h)(?:\\s+\\d+\\s*(?:mnt|min|menit))?$""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val CLOCK_ONLY_REGEX = Regex("""^\\d{1,2}[:.]\\d{2}$""")
+
+        private val ARRIVAL_PHRASE_REGEX = Regex(
+            """\\b(?:anda\\s+telah\\s+tiba(?:\\s+di\\s+tujuan)?|tiba\\s+di\\s+tujuan|you\\s+have\\s+arrived(?:\\s+at\\s+(?:your\\s+)?destination)?|arrived\\s+at\\s+(?:your\\s+)?destination)\\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val MANEUVER_PREFIX_REGEX = Regex(
+            """^(?:(?:dalam\\s+)?\\d+(?:[.,]\\d+)?\\s*(?:km|m|ft|mi)\\b[,\\s•·-]*)?(?:putar\\s+balik|u-?turn|belok\\s+(?:tajam\\s+|agak\\s+)?(?:kiri|kanan)|turn\\s+(?:sharp\\s+|slight\\s+)?(?:left|right)|tajam\\s+(?:kiri|kanan)|agak\\s+(?:kiri|kanan)|slight\\s+(?:left|right)|keep\\s+(?:left|right)|tetap\\s+di\\s+(?:kiri|kanan)|keluar|exit|bundaran|roundabout)(?:\\s+(?:dalam|in)\\s+\\d+(?:[.,]\\d+)?\\s*(?:km|m|ft|mi)\\b)?\\s*(?:(?:ke|menuju|di|onto|toward|towards|on|via)\\s+)?""",
             RegexOption.IGNORE_CASE
         )
 
@@ -1870,14 +1892,15 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         val now = System.currentTimeMillis()
         val distBucket = computeDistanceBucket(parsed.distanceMeters)
         val maneuverChanged = parsed.maneuverKey != lastManeuverKey
-        val enteredCriticalBucket = distBucket in listOf(50, 100, 200, 500) && distBucket != lastDistanceBucket
+        val distBucketChanged = distBucket != -1 && distBucket != lastDistanceBucket
+        val enteredCriticalBucket = distBucket in listOf(50, 100, 150, 200, 300, 400, 500, 1000) && distBucket != lastDistanceBucket
         val sameSignature = parsed.signature == lastSignature
         val elapsed = now - lastForwardTimeMs
 
         if (!force && sameSignature) return false
         if (!force && !maneuverChanged && !enteredCriticalBucket && elapsed < 3000L) return false
 
-        val shouldAlert = force || maneuverChanged || enteredCriticalBucket || lastForwardTimeMs == 0L || elapsed >= 10000L
+        val shouldAlert = force || maneuverChanged || enteredCriticalBucket || (distBucketChanged && elapsed >= 5000L) || lastForwardTimeMs == 0L || elapsed >= 10000L
         watchBridge.pushExternalNavAlert(parsed.title, parsed.body, forceAlert = shouldAlert)
         GoogleMapsRelayStore.setActiveForwarding(true)
         GoogleMapsRelayStore.recordForwarded(parsed.title, parsed.body)
@@ -1941,14 +1964,25 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         } catch (_: Throwable) {
         }
 
-        // Fallback penting: Google Maps versi baru sering menyimpan arah hanya di RemoteViews!
+        // Fallback penting: Google Maps versi baru sering menyimpan arah & jarak hanya di RemoteViews!
         val remoteCandidates = listOfNotNull(
             notification.bigContentView,
             notification.headsUpContentView,
-            notification.contentView
+            notification.contentView,
+            notification.publicVersion?.bigContentView,
+            notification.publicVersion?.contentView
         )
         remoteCandidates.forEach { rv ->
             collected.addAll(extractTextsFromRemoteViews(rv))
+        }
+
+        // Ambil teks tambahan dari publicVersion jika ada
+        notification.publicVersion?.extras?.let { px ->
+            listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT)
+                .forEach { key ->
+                    val v = px.getCharSequence(key)?.toString()?.trim().orEmpty()
+                    if (v.isNotBlank()) collected.add(v)
+                }
         }
 
         return collected
@@ -1964,32 +1998,35 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         try {
             val root = remoteViews.apply(this, FrameLayout(this))
             collectTextViews(root, result)
-            if (result.isNotEmpty()) return result
         } catch (_: Throwable) {
         }
 
-        // Strategi 2: baca ReflectionAction("setText") langsung tanpa inflate resource (tahan HyperOS/Android 15)
-        try {
-            val actionsField = RemoteViews::class.java.getDeclaredField("mActions")
-            actionsField.isAccessible = true
-            val actions = actionsField.get(remoteViews) as? Iterable<*> ?: return result
-            for (action in actions) {
-                if (action == null) continue
-                try {
-                    val methodField = action.javaClass.getDeclaredField("methodName")
-                    methodField.isAccessible = true
-                    val methodName = methodField.get(action) as? String ?: continue
-                    if (methodName != "setText") continue
-                    val valueField = action.javaClass.getDeclaredField("value")
-                    valueField.isAccessible = true
-                    val text = (valueField.get(action) as? CharSequence)?.toString()?.trim().orEmpty()
-                    if (text.isNotBlank()) result.add(text)
-                } catch (_: Throwable) {
+        // Strategi 2: baca ReflectionAction("setText") langsung (selalu jalankan jika jarak belum ketemu)
+        if (result.isEmpty() || result.none { DISTANCE_REGEX.containsMatchIn(it) }) {
+            try {
+                val actionsField = RemoteViews::class.java.getDeclaredField("mActions")
+                actionsField.isAccessible = true
+                val actions = actionsField.get(remoteViews) as? Iterable<*>
+                if (actions != null) {
+                    for (action in actions) {
+                        if (action == null) continue
+                        try {
+                            val methodField = action.javaClass.getDeclaredField("methodName")
+                            methodField.isAccessible = true
+                            val methodName = methodField.get(action) as? String ?: continue
+                            if (methodName != "setText") continue
+                            val valueField = action.javaClass.getDeclaredField("value")
+                            valueField.isAccessible = true
+                            val text = (valueField.get(action) as? CharSequence)?.toString()?.trim().orEmpty()
+                            if (text.isNotBlank()) result.add(text)
+                        } catch (_: Throwable) {
+                        }
+                    }
                 }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
-        return result
+        return result.distinct()
     }
 
     private fun collectTextViews(view: View?, out: MutableList<String>) {
@@ -2040,25 +2077,70 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
         GoogleMapsRelayStore.recordRawSeen(combined.take(120), "Navigasi terdeteksi → memproses…")
 
-        val title = texts.firstOrNull().orEmpty()
-        val secondary = texts.drop(1)
-        val (glyph, maneuverLabel, maneuverKey) = detectManeuver(lower)
-        val (distText, distMeters) = extractDistance(title, combined)
-
-        val watchTitle = when {
-            maneuverKey == "arrive" -> "\$glyph \$maneuverLabel"
-            distText != null -> "\$glyph \$distText • \$maneuverLabel"
-            else -> "\$glyph \$maneuverLabel"
+        val instructionLines = mutableListOf<String>()
+        val etaLines = mutableListOf<String>()
+        for (line in texts) {
+            val sanitized = line.replace(ARRIVAL_PHRASE_REGEX, " ").replace("\\\\s+".toRegex(), " ").trim()
+            if (sanitized.isBlank()) continue
+            if (isEtaOrSummaryLine(sanitized)) {
+                etaLines.add(sanitized)
+            } else {
+                instructionLines.add(sanitized)
+            }
         }
 
-        val watchBody = listOf(title, secondary.joinToString(" · "))
-            .filter { it.isNotBlank() && it != distText }
-            .distinct()
-            .joinToString("\\n")
-            .take(180)
-            .ifBlank { combined.take(180) }
+        if (instructionLines.isEmpty() && (!hasDistance || etaLines.isEmpty())) {
+            GoogleMapsRelayStore.recordRawSeen(combined.take(90), "Dilewati: tidak ada arahan jalan aktif")
+            return null
+        }
 
-        val sig = "\$maneuverKey|\${distText.orEmpty()}|\$watchBody"
+        val instructionCombined = instructionLines.joinToString(" · ")
+        val maneuverSource = instructionCombined.lowercase(Locale.ROOT)
+        val (maneuverLabel, maneuverKey) = detectManeuver(maneuverSource)
+
+        // Prioritaskan jarak dari baris arahan belokan, baru fallback ke ringkasan ETA jika tidak ada
+        val (distText, distMeters) = extractDistanceFromCandidates(instructionLines, etaLines, combined)
+
+        val primaryInstruction = instructionLines
+            .firstOrNull { !isDistanceOnly(it) }
+            .orEmpty()
+
+        val watchTitle = when {
+            distText != null -> "\$distText • \$maneuverLabel"
+            primaryInstruction.isNotBlank() -> primaryInstruction.take(48)
+            else -> maneuverLabel
+        }
+
+        val bodyParts = mutableListOf<String>()
+        if (distText != null && primaryInstruction.isNotBlank()) {
+            val cleanedStreet = stripRedundantPrefix(primaryInstruction)
+            val detail = when {
+                cleanedStreet.isNotBlank() && !cleanedStreet.equals(maneuverLabel, ignoreCase = true) -> cleanedStreet
+                !primaryInstruction.equals(maneuverLabel, ignoreCase = true) -> primaryInstruction
+                else -> ""
+            }
+            if (detail.isNotBlank()) bodyParts.add(detail)
+        } else {
+            instructionLines
+                .drop(if (primaryInstruction.isNotBlank()) 1 else 0)
+                .filter { !isDistanceOnly(it) && !it.equals(watchTitle, ignoreCase = true) }
+                .forEach { bodyParts.add(it) }
+        }
+
+        val etaText = etaLines.joinToString(" · ")
+        if (etaText.isNotBlank()) {
+            bodyParts.add(etaText)
+        }
+
+        val watchBody = bodyParts
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" | ")
+            .take(180)
+            .ifBlank { combined.replace(ARRIVAL_PHRASE_REGEX, "").trim().take(180) }
+
+        val sig = "\$maneuverKey|\${distText.orEmpty()}|\$watchTitle|\$watchBody"
         return ParsedGoogleMapsNav(
             title = watchTitle,
             body = watchBody,
@@ -2068,9 +2150,55 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         )
     }
 
-    private fun extractDistance(title: String, text: String): Pair<String?, Int?> {
-        val match = DISTANCE_REGEX.find(title) ?: DISTANCE_REGEX.find(text) ?: return Pair(null, null)
-        val rawNum = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return Pair(match.value, null)
+    private fun isEtaOrSummaryLine(text: String): Boolean {
+        val parts = text.split("·", "•", "|").map { it.trim() }.filter { it.isNotBlank() }
+        if (parts.isEmpty()) return false
+        return parts.all { part ->
+            ETA_SEGMENT_REGEX.containsMatchIn(part) ||
+                DURATION_SEGMENT_REGEX.containsMatchIn(part) ||
+                CLOCK_ONLY_REGEX.matches(part) ||
+                isDistanceOnly(part)
+        } && parts.any { part ->
+            ETA_SEGMENT_REGEX.containsMatchIn(part) ||
+                DURATION_SEGMENT_REGEX.containsMatchIn(part) ||
+                CLOCK_ONLY_REGEX.matches(part)
+        }
+    }
+
+    private fun isDistanceOnly(text: String): Boolean {
+        val match = DISTANCE_REGEX.matchEntire(text.trim()) ?: return false
+        return match.value.isNotBlank()
+    }
+
+    private fun stripRedundantPrefix(text: String): String {
+        return text
+            .replace(MANEUVER_PREFIX_REGEX, "")
+            .replace("\\\\s+".toRegex(), " ")
+            .trim()
+            .trimStart(',', '-', '·', '•')
+            .trim()
+    }
+
+    private fun extractDistanceFromCandidates(
+        instructionLines: List<String>,
+        etaLines: List<String>,
+        fallbackText: String
+    ): Pair<String?, Int?> {
+        for (line in instructionLines) {
+            val found = extractDistance(line)
+            if (found.first != null) return found
+        }
+        for (line in etaLines) {
+            val found = extractDistance(line)
+            if (found.first != null) return found
+        }
+        return extractDistance(fallbackText)
+    }
+
+    private fun extractDistance(text: String): Pair<String?, Int?> {
+        val match = DISTANCE_REGEX.find(text) ?: return Pair(null, null)
+        val numStr = match.groupValues[1]
+        val rawNum = numStr.replace(',', '.').toDoubleOrNull() ?: return Pair(match.value.trim(), null)
         val unit = match.groupValues[2].lowercase(Locale.ROOT)
         val meters = when (unit) {
             "km" -> (rawNum * 1000.0).toInt()
@@ -2078,33 +2206,31 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
             "ft" -> (rawNum * 0.3048).toInt()
             else -> rawNum.toInt()
         }
-        val pretty = match.value.replace("\\\\s+".toRegex(), " ").trim()
+        val pretty = "\$numStr \$unit"
         return Pair(pretty, meters)
     }
 
-    private fun detectManeuver(lower: String): Triple<String, String, String> = when {
-        lower.contains("tiba") || lower.contains("arrived") || lower.contains("tujuan di ") || lower.contains("destination is on") ->
-            Triple("🏁", "Tiba di tujuan", "arrive")
+    private fun detectManeuver(lower: String): Pair<String, String> = when {
         lower.contains("putar balik") || lower.contains("u-turn") || lower.contains("uturn") ->
-            Triple("↩️", "Putar balik", "uturn")
+            Pair("Putar balik", "uturn")
         lower.contains("bundaran") || lower.contains("roundabout") ->
-            Triple("🔄", "Bundaran", "roundabout")
+            Pair("Bundaran", "roundabout")
         lower.contains("tajam kiri") || lower.contains("sharp left") ->
-            Triple("↙️", "Tajam kiri", "sharp_left")
+            Pair("Tajam kiri", "sharp_left")
         lower.contains("agak kiri") || lower.contains("slight left") || lower.contains("keep left") || lower.contains("tetap di kiri") ->
-            Triple("↖️", "Agak kiri", "slight_left")
+            Pair("Agak kiri", "slight_left")
         lower.contains("belok kiri") || lower.contains("turn left") || lower.contains(" ke kiri") || lower.contains("on the left") ->
-            Triple("⬅️", "Belok kiri", "left")
+            Pair("Belok kiri", "left")
         lower.contains("tajam kanan") || lower.contains("sharp right") ->
-            Triple("↘️", "Tajam kanan", "sharp_right")
+            Pair("Tajam kanan", "sharp_right")
         lower.contains("agak kanan") || lower.contains("slight right") || lower.contains("keep right") || lower.contains("tetap di kanan") ->
-            Triple("↗️", "Agak kanan", "slight_right")
+            Pair("Agak kanan", "slight_right")
         lower.contains("belok kanan") || lower.contains("turn right") || lower.contains(" ke kanan") || lower.contains("on the right") ->
-            Triple("➡️", "Belok kanan", "right")
+            Pair("Belok kanan", "right")
         lower.contains("keluar") || lower.contains("exit") ->
-            Triple("↗️", "Ambil jalur keluar", "exit")
+            Pair("Ambil jalur keluar", "exit")
         else ->
-            Triple("⬆️", "Lurus", "straight")
+            Pair("Lurus", "straight")
     }
 
     private fun computeDistanceBucket(meters: Int?): Int {
@@ -2112,7 +2238,10 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
         return when {
             meters <= 50 -> 50
             meters <= 100 -> 100
+            meters <= 150 -> 150
             meters <= 200 -> 200
+            meters <= 300 -> 300
+            meters <= 400 -> 400
             meters <= 500 -> 500
             meters <= 1000 -> 1000
             else -> (meters / 1000) * 1000
