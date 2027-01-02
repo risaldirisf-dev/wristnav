@@ -4,6 +4,10 @@ import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -169,12 +173,120 @@ object GoogleMapsRelayStore {
         }
     }
 
-    fun ensureRebind(context: Context) {
-        if (!isPermissionGranted(context)) return
+    @Volatile
+    private var lastComponentToggleMs: Long = 0L
+
+    fun isBatteryOptimizationIgnored(context: Context): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    fun openBatteryOptimizationSettings(context: Context) {
         try {
-            val cn = ComponentName(context.applicationContext, GoogleMapsNotificationListener::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !isBatteryOptimizationIgnored(context)) {
+                val req = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(req)
+                return
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            openAppDetailsSettings(context)
+        }
+    }
+
+    fun openAutoStartSettings(context: Context) {
+        val candidates = listOf(
+            Intent().apply {
+                component = ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                )
+            },
+            Intent().apply {
+                component = ComponentName(
+                    "com.coloros.safecenter",
+                    "com.coloros.safecenter.permission.startup.StartupAppListActivity"
+                )
+            },
+            Intent().apply {
+                component = ComponentName(
+                    "com.vivo.permissionmanager",
+                    "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"
+                )
+            },
+            Intent().apply {
+                component = ComponentName(
+                    "com.huawei.systemmanager",
+                    "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+                )
+            }
+        )
+        for (intent in candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        openAppDetailsSettings(context)
+    }
+
+    private fun openAppDetailsSettings(context: Context) {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            openPermissionSettings(context)
+        }
+    }
+
+    fun ensureRebind(context: Context, forceToggle: Boolean = false) {
+        if (!isPermissionGranted(context)) return
+        val appCtx = context.applicationContext
+        val cn = ComponentName(appCtx, GoogleMapsNotificationListener::class.java)
+        try {
+            // Pada Redmi/HyperOS, layanan yang dihentikan semalaman sering gagal menyambung ulang hanya dengan requestRebind().
+            // Reset state komponen secara sinkron (aman, tidak pernah meninggalkan status nonaktif) lalu panggil requestRebind().
+            val now = System.currentTimeMillis()
+            val shouldToggle = !_listenerConnected.value && (forceToggle || now - lastComponentToggleMs > 12_000L)
+            if (shouldToggle) {
+                lastComponentToggleMs = now
+                val pm = appCtx.packageManager
+                pm.setComponentEnabledSetting(
+                    cn,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+                pm.setComponentEnabledSetting(
+                    cn,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
             NotificationListenerService.requestRebind(cn)
         } catch (_: Exception) {
+            try {
+                NotificationListenerService.requestRebind(cn)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -182,12 +294,16 @@ object GoogleMapsRelayStore {
         if (!isPermissionGranted(context)) {
             return "Izin Akses Notifikasi belum aktif."
         }
-        ensureRebind(context)
         val callback = onManualScanRequested
-        return if (callback != null) {
-            callback.invoke()
+        if (callback != null && _listenerConnected.value) {
+            return callback.invoke()
+        }
+        ensureRebind(context, forceToggle = true)
+        val afterToggle = onManualScanRequested
+        return if (afterToggle != null) {
+            afterToggle.invoke()
         } else {
-            val msg = "Layanan belum terhubung. Coba matikan lalu nyalakan ulang Akses Notifikasi."
+            val msg = "Menyambung ulang layanan notifikasi…"
             _lastDiagnostic.value = msg
             msg
         }
@@ -293,6 +409,13 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         GoogleMapsRelayStore.setListenerConnected(false)
+        try {
+            if (GoogleMapsRelayStore.isPermissionGranted(this)) {
+                val cn = ComponentName(applicationContext, GoogleMapsNotificationListener::class.java)
+                NotificationListenerService.requestRebind(cn)
+            }
+        } catch (_: Exception) {
+        }
         super.onListenerDisconnected()
     }
 

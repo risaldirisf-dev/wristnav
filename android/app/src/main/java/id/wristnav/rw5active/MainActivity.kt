@@ -187,12 +187,14 @@ fun WristNavApp(
     val gmapsDiag by GoogleMapsRelayStore.lastDiagnostic.collectAsState()
     var hasNotifAccess by remember { mutableStateOf(GoogleMapsRelayStore.isPermissionGranted(context)) }
     var hasAppNotifPerm by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    var hasBatteryUnrestricted by remember { mutableStateOf(GoogleMapsRelayStore.isBatteryOptimizationIgnored(context)) }
 
     LaunchedEffect(Unit) {
         GoogleMapsRelayStore.load(context)
         hasNotifAccess = GoogleMapsRelayStore.isPermissionGranted(context)
         hasAppNotifPerm = NotificationManagerCompat.from(context).areNotificationsEnabled()
-        if (hasNotifAccess) GoogleMapsRelayStore.ensureRebind(context)
+        hasBatteryUnrestricted = GoogleMapsRelayStore.isBatteryOptimizationIgnored(context)
+        if (hasNotifAccess && !gmapsConnected) GoogleMapsRelayStore.ensureRebind(context)
     }
 
     DisposableEffect(context) {
@@ -201,7 +203,10 @@ fun WristNavApp(
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotifAccess = GoogleMapsRelayStore.isPermissionGranted(context)
                 hasAppNotifPerm = NotificationManagerCompat.from(context).areNotificationsEnabled()
-                if (hasNotifAccess) GoogleMapsRelayStore.ensureRebind(context)
+                hasBatteryUnrestricted = GoogleMapsRelayStore.isBatteryOptimizationIgnored(context)
+                if (hasNotifAccess && !GoogleMapsRelayStore.listenerConnected.value) {
+                    GoogleMapsRelayStore.ensureRebind(context)
+                }
             }
         }
         lifecycle?.addObserver(observer)
@@ -1089,8 +1094,25 @@ fun WristNavApp(
                                     ) {
                                         OutlinedButton(
                                             onClick = {
-                                                val msg = GoogleMapsRelayStore.triggerManualScan(context)
-                                                toastMessage = msg
+                                                if (GoogleMapsRelayStore.listenerConnected.value) {
+                                                    toastMessage = GoogleMapsRelayStore.triggerManualScan(context)
+                                                } else if (!hasNotifAccess) {
+                                                    toastMessage = "Aktifkan Akses Notifikasi dulu."
+                                                    GoogleMapsRelayStore.openPermissionSettings(context)
+                                                } else {
+                                                    GoogleMapsRelayStore.triggerManualScan(context)
+                                                    toastMessage = "Menyambung ulang layanan Google Maps…"
+                                                    scope.launch {
+                                                        delay(1600L)
+                                                        if (GoogleMapsRelayStore.listenerConnected.value) {
+                                                            toastMessage = GoogleMapsRelayStore.triggerManualScan(context)
+                                                        } else {
+                                                            val msg = "Relay masih tidur. Matikan lalu nyalakan ulang Akses Notifikasi & atur Baterai ke Tanpa Pembatasan."
+                                                            GoogleMapsRelayStore.setDiagnostic(msg)
+                                                            toastMessage = msg
+                                                        }
+                                                    }
+                                                }
                                             },
                                             shape = RoundedCornerShape(16.dp),
                                             modifier = Modifier
@@ -1131,7 +1153,7 @@ fun WristNavApp(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            "Notif HP: ${if (hasAppNotifPerm) "Aktif" else "MATI"} · Akses G-Maps: ${if (hasNotifAccess) "Aktif" else "BELUM"} · Relay: ${if (gmapsConnected) "Terhubung" else "Belum"}",
+                                            "Notif HP: ${if (hasAppNotifPerm) "Aktif" else "MATI"} · Akses G-Maps: ${if (hasNotifAccess) "Aktif" else "BELUM"} · Relay: ${if (gmapsConnected) "Terhubung" else "Belum"} · Baterai: ${if (hasBatteryUnrestricted) "Bebas" else "DIBATASI"}",
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1149,15 +1171,42 @@ fun WristNavApp(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        TextButton(
-                                            onClick = { GoogleMapsRelayStore.openGoogleMapsNotificationSettings(context) },
-                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Text(
-                                                "Cek Izin Notifikasi Google Maps →",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                            TextButton(
+                                                onClick = {
+                                                    if (!gmapsConnected) {
+                                                        GoogleMapsRelayStore.openPermissionSettings(context)
+                                                    } else {
+                                                        GoogleMapsRelayStore.openGoogleMapsNotificationSettings(context)
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    if (!gmapsConnected) "Buka Akses Notif →" else "Izin Notif Maps →",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    if (!hasBatteryUnrestricted) {
+                                                        GoogleMapsRelayStore.openBatteryOptimizationSettings(context)
+                                                    } else {
+                                                        GoogleMapsRelayStore.openAutoStartSettings(context)
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    if (!hasBatteryUnrestricted) "Bebaskan Baterai →" else "Auto-Start →",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1168,7 +1217,7 @@ fun WristNavApp(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        "Penting (Redmi/HyperOS): Di Mi Fitness → Perangkat → Notifikasi Aplikasi, aktifkan Wrist Navigation dan MATIKAN 'Terima hanya saat layar terkunci'. Jika akses notifikasi abu-abu, buka Info Aplikasi → ⋮ → Izinkan setelan terbatas.",
+                                        "Agar tidak putus keesokan hari (Redmi/HyperOS): aktifkan Mulai Otomatis (Auto-Start), pilih Baterai → Tanpa Pembatasan, dan kunci aplikasi di Recent Apps. Di Mi Fitness → Notifikasi Aplikasi, aktifkan Wrist Navigation dan MATIKAN 'Terima hanya saat layar terkunci'.",
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.padding(11.dp)
